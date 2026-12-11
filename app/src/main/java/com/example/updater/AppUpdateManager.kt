@@ -786,7 +786,7 @@ object AppUpdateManager {
             }
             val totalBytes = if (contentLength > 0L) contentLength else fallbackExpectedBytes.coerceAtLeast(0L)
             val digest = MessageDigest.getInstance("SHA-256")
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(64 * 1024)
             var downloaded = 0L
             var lastReportedBytes = 0L
 
@@ -801,7 +801,7 @@ object AppUpdateManager {
                         output.write(buffer, 0, read)
                         digest.update(buffer, 0, read)
                         downloaded += read
-                        if (downloaded - lastReportedBytes >= 48 * 1024 || (totalBytes > 0L && downloaded >= totalBytes)) {
+                        if (downloaded - lastReportedBytes >= 256 * 1024 || (totalBytes > 0L && downloaded >= totalBytes)) {
                             lastReportedBytes = downloaded
                             onProgress(downloaded, totalBytes)
                         }
