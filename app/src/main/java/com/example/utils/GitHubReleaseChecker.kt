@@ -43,7 +43,7 @@ object GitHubReleaseChecker {
 
     private val semanticVersionRegex = Regex("""(?<![+\d.])(\d+\.\d+\.\d+(?:\.\d+)?)""")
     private val fallbackVersionRegex = Regex("""(?<![+\d.])(\d+\.\d+)""")
-    private val labeledSha256Regex = Regex("""(?i)(?:sha-?256|checksum|digest)\s*[:=\s]+\s*([0-9a-f]{64})""")
+    private val labeledSha256Regex = Regex("""(?i)(?:sha-?256|checksum|digest)\s*[:=\s]+\s*`?([0-9a-f]{64})`?""")
     private val standaloneSha256Regex = Regex("""\b([0-9a-fA-F]{64})\b""")
 
     suspend fun fetchLatestRelease(

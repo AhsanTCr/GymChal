@@ -72,6 +72,7 @@ import com.example.services.GymAuthManager
 import com.example.ui.components.ApexPulseLogo
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManager
+import com.example.updater.AutoUpdateDialog
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
@@ -85,6 +86,8 @@ private sealed class ProfileGateState {
 fun ApexPulseAppNavHost(
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
+    openAppUpdatesRequested: Boolean = false,
+    onConsumedOpenAppUpdates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -132,6 +135,8 @@ fun ApexPulseAppNavHost(
             onPreviewSignOut = { pauseAccountGate = false },
             currentThemeMode = currentThemeMode,
             onChangeThemeMode = onChangeThemeMode,
+            openAppUpdatesRequested = openAppUpdatesRequested,
+            onConsumedOpenAppUpdates = onConsumedOpenAppUpdates,
             modifier = modifier
         )
         return
@@ -166,6 +171,13 @@ fun ApexPulseAppNavHost(
                     onNavigateBack = { authNavController.popBackStack() }
                 )
             }
+        }
+        val unauthenticatedUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+        if (unauthenticatedUpdateState.shouldShowAutoUpdateDialog) {
+            AutoUpdateDialog(
+                state = unauthenticatedUpdateState,
+                onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
+            )
         }
         return
     }
@@ -296,6 +308,8 @@ fun ApexPulseAppNavHost(
                         authViewModel = authViewModel,
                         currentThemeMode = currentThemeMode,
                         onChangeThemeMode = onChangeThemeMode,
+                        openAppUpdatesRequested = openAppUpdatesRequested,
+                        onConsumedOpenAppUpdates = onConsumedOpenAppUpdates,
                         modifier = modifier
                     )
                 }
@@ -315,6 +329,8 @@ private fun AuthenticatedMemberNavShell(
     onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
+    openAppUpdatesRequested: Boolean = false,
+    onConsumedOpenAppUpdates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -323,6 +339,16 @@ private fun AuthenticatedMemberNavShell(
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in AppRoutes.bottomBarRoutes
     val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(openAppUpdatesRequested) {
+        if (openAppUpdatesRequested) {
+            onConsumedOpenAppUpdates()
+            AppUpdateManager.dismissAutoUpdateDialog()
+            navController.navigate(AppRoutes.ROUTE_APP_UPDATES) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
     val homeViewModel: HomeDashboardViewModel = viewModel(
@@ -512,5 +538,17 @@ private fun AuthenticatedMemberNavShell(
                 }
             }
         }
+    }
+
+    if (appUpdateState.shouldShowAutoUpdateDialog && currentRoute != AppRoutes.ROUTE_APP_UPDATES) {
+        AutoUpdateDialog(
+            state = appUpdateState,
+            onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() },
+            onOpenUpdatesScreen = {
+                navController.navigate(AppRoutes.ROUTE_APP_UPDATES) {
+                    launchSingleTop = true
+                }
+            }
+        )
     }
 }

@@ -16,7 +16,10 @@ import com.example.services.SampleGymData
 import com.example.utils.AdminAnalyticsEngine
 import com.example.utils.AvatarUtils
 import com.example.utils.DateTimeUtils
+import com.example.updater.AppUpdateManagerState
+import com.example.updater.AppUpdateStage
 import com.example.utils.GitHubReleaseChecker
+import com.example.utils.GitHubReleaseResult
 import com.example.utils.MembershipCycleCalculator
 import com.example.utils.NutritionAnalyticsEngine
 import com.example.utils.QrAntiFraudVerifier
@@ -285,5 +288,44 @@ class GymArchitectureTest {
         assertTrue(GitHubReleaseChecker.isNewerVersion("+v1.0.12+0.67", "1.0.11"))
         assertFalse(GitHubReleaseChecker.isNewerVersion("+v1.0.11+0.85", "1.0.11"))
         assertFalse(GitHubReleaseChecker.isNewerVersion("+v1.0.10+0.79", "1.0.11"))
+    }
+
+    @Test
+    fun `auto update dialog state shows for newer APK release and respects tag dismissal`() {
+        val sampleDigest = "b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef011"
+        val ciReleaseJson = """
+            {
+              "tag_name": "+v1.0.12+0.73",
+              "name": "GymChal v1.0.12",
+              "published_at": "2026-12-11T04:00:00Z",
+              "body": "## GymChal v1.0.12\n- SHA-256: `$sampleDigest`",
+              "assets": [
+                {
+                  "name": "GymChal-v1.0.12-release.apk",
+                  "size": 19200000,
+                  "browser_download_url": "https://github.com/AhsanTCr/GymChal/releases/download/%2Bv1.0.12%2B0.73/GymChal-v1.0.12-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val parsed = GitHubReleaseChecker.parseReleaseJson(ciReleaseJson)!!
+        assertEquals(sampleDigest, parsed.sha256Digest)
+
+        val stateAvailable = AppUpdateManagerState(
+            stage = AppUpdateStage.UPDATE_AVAILABLE,
+            installedVersion = "1.0.11",
+            release = parsed
+        )
+        assertTrue(stateAvailable.shouldShowAutoUpdateDialog)
+
+        val stateDismissed = stateAvailable.copy(dialogDismissedForTag = parsed.tagName)
+        assertFalse(stateDismissed.shouldShowAutoUpdateDialog)
+
+        val stateUpToDate = AppUpdateManagerState(
+            stage = AppUpdateStage.UP_TO_DATE,
+            installedVersion = "1.0.12",
+            release = parsed
+        )
+        assertFalse(stateUpToDate.shouldShowAutoUpdateDialog)
     }
 }

@@ -19,6 +19,7 @@ import com.example.config.AppConfig
 import com.example.utils.GitHubReleaseChecker
 import com.example.utils.GitHubReleaseFetchResult
 import com.example.utils.GitHubReleaseResult
+import com.example.utils.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -77,8 +78,13 @@ data class AppUpdateManagerState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val bannerDismissed: Boolean = false,
+    val dialogDismissedForTag: String? = null,
+    val notifiedTag: String? = null,
     val hasCheckedLaunch: Boolean = false
 ) {
+    val releaseKey: String?
+        get() = release?.let { it.tagName.ifBlank { it.version } }
+
     val hasNewerRelease: Boolean
         get() {
             val rel = release ?: return false
@@ -90,6 +96,22 @@ data class AppUpdateManagerState(
             val url = release?.downloadUrl ?: return false
             return !release.apkAssetName.isNullOrBlank() ||
                 url.substringBefore('?').endsWith(".apk", ignoreCase = true)
+        }
+
+    val shouldShowAutoUpdateDialog: Boolean
+        get() {
+            val key = releaseKey ?: return false
+            if (!hasNewerRelease || !hasDownloadableApk) return false
+            if (dialogDismissedForTag == key) return false
+            return stage in setOf(
+                AppUpdateStage.UPDATE_AVAILABLE,
+                AppUpdateStage.DOWNLOADING,
+                AppUpdateStage.VERIFYING,
+                AppUpdateStage.PERMISSION_REQUIRED,
+                AppUpdateStage.READY_TO_INSTALL,
+                AppUpdateStage.INSTALLING,
+                AppUpdateStage.PENDING_USER_CONFIRMATION
+            )
         }
 }
 
@@ -207,18 +229,31 @@ object AppUpdateManager {
                             } else {
                                 AppUpdateStage.UPDATE_AVAILABLE
                             }
+                            val releaseKey = release.tagName.ifBlank { release.version }
+                            val alreadyNotified = _state.value.notifiedTag == releaseKey
+
                             _state.update {
                                 it.copy(
                                     stage = nextStage,
                                     release = release,
                                     verifiedApk = existingVerified,
                                     bannerDismissed = false,
+                                    notifiedTag = releaseKey,
                                     statusMessage = if (existingVerified != null) {
                                         "Verified v${release.version} APK is ready to install."
                                     } else {
                                         "GymChal v${release.version} is available to download."
                                     },
                                     errorMessage = null
+                                )
+                            }
+
+                            if (!alreadyNotified) {
+                                NotificationHelper.showAppUpdateNotification(
+                                    context = appContext,
+                                    version = release.version,
+                                    summary = release.highlights.firstOrNull().orEmpty(),
+                                    isReadyToInstall = existingVerified != null
                                 )
                             }
                         }
@@ -417,6 +452,12 @@ object AppUpdateManager {
 
     fun dismissHomeBanner() {
         _state.update { it.copy(bannerDismissed = true) }
+    }
+
+    fun dismissAutoUpdateDialog() {
+        _state.update { state ->
+            state.copy(dialogDismissedForTag = state.releaseKey ?: state.dialogDismissedForTag)
+        }
     }
 
     fun openFallbackSystemInstaller(context: Context): Boolean {
