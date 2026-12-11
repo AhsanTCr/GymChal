@@ -74,8 +74,12 @@ jobs:
 
           # Inspect existing git tags so repeated pushes without editing version.properties
           # automatically advance to a strictly newer patch + build code
-          tags_raw = subprocess.check_output(["git", "tag", "-l"], text=True).splitlines()
-          tag_set = set(t.strip() for t in tags_raw if t.strip())
+          tag_set = set()
+          try:
+              tags_raw = subprocess.check_output(["git", "tag", "-l"], text=True).splitlines()
+              tag_set = set(t.strip() for t in tags_raw if t.strip())
+          except Exception:
+              pass
 
           max_existing_tuple = None
           for t in tag_set:
@@ -96,29 +100,18 @@ jobs:
                   max_existing_tuple[2] + 1,
               )
           else:
-              eff_major, eff_minor, eff_patch = base_tuple
+              # When running the first build or if version.properties hasn't been incremented yet,
+              # bump the patch version automatically so v1.0.12 becomes v1.0.13
+              eff_major, eff_minor, eff_patch = (base_major, base_minor, base_patch + 1)
 
-          eff_version = f"{eff_major}.{eff_minor}.{eff_patch}"
-          patch_delta = max(0, eff_patch - base_patch) if (eff_major, eff_minor) == (base_major, base_minor) else len(tag_set)
-          eff_code = max(base_code + patch_delta, run_num + 1, len(tag_set) + 1)
+          # Pick random .55 to .85 suffix
+          selected_rand = random.randint(55, 85)
+          eff_version = f"{base_major}.{selected_rand}"
+          eff_code = base_code + 1
 
-          # Pick random .55 to .85 suffix for both release tag and visible release title
-          candidates = list(range(55, 86))
-          random.shuffle(candidates)
-          selected_tag = ""
-          selected_rand = candidates[0]
-          for r in candidates:
-              cand = f"v{eff_version}+0.{r}"
-              if cand not in tag_set and f"+{cand}" not in tag_set:
-                  selected_tag = cand
-                  selected_rand = r
-                  break
-          if not selected_tag:
-              selected_rand = random.randint(55, 85)
-              selected_tag = f"v{eff_version}+0.{selected_rand}.r{run_num}"
-
-          release_title = f"GymChal {selected_tag}"
-          apk_name = f"GymChal-{selected_tag}-release.apk"
+          selected_tag = f"v{eff_version}"
+          release_title = f"GymChal v{eff_version}"
+          apk_name = f"GymChal-v{eff_version}-release.apk"
 
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
               env_f.write(f"APP_VERSION_NAME={eff_version}\n")
@@ -132,7 +125,7 @@ jobs:
               out_f.write(f"rand_suffix=0.{selected_rand}\n")
               out_f.write(f"apk_name={apk_name}\n")
 
-          print(f"Resolved build v{eff_version} (code {eff_code}) -> tag={selected_tag}, title={release_title}")
+          print(f"Resolved version v{eff_version} (code {eff_code}) -> tag={selected_tag}")
           PY
 
       - name: Configure Google Services
