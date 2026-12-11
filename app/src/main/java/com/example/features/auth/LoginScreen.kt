@@ -129,8 +129,8 @@ fun LoginScreen(
         phase = 5
     }
 
-    LaunchedEffect(state.isSigningIn, state.errorMessage, state.infoMessage) {
-        if (state.isSigningIn || !state.errorMessage.isNullOrBlank() || !state.infoMessage.isNullOrBlank()) {
+    LaunchedEffect(state.isSigningIn, state.errorMessage) {
+        if (state.isSigningIn || !state.errorMessage.isNullOrBlank()) {
             phase = 5
         }
     }
