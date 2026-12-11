@@ -134,8 +134,9 @@ test("Attendance anti-duplication & common entrance QR validation", async () => 
   await assertFails(attRef.update({ checkInTime: "08:00 AM" }));
 });
 
-test("Payment integrity: Member cannot verify their own payment or activate membership directly", async () => {
+test("Membership & payment integrity: Member can update own dates/Paid status, others blocked, payments remain admin-verified", async () => {
   const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
+  const bobDb = getDb(testEnv.authenticatedContext(BOB_UID));
 
   // Unverified payment request succeeds ONLY as PENDING_VERIFICATION & isVerified=false
   await assertSucceeds(
@@ -167,11 +168,12 @@ test("Payment integrity: Member cannot verify their own payment or activate memb
     })
   );
 
-  // Self-creating ACTIVE membership MUST FAIL
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("memberships").doc("current").set({
+  // Owner CAN directly create/update membership dates & ACTIVE/Paid status
+  const aliceMemRef = aliceDb.collection("users").doc(ALICE_UID).collection("memberships").doc("current");
+  await assertSucceeds(
+    aliceMemRef.set({
       userId: ALICE_UID,
-      planName: "Apex Pro",
+      planName: "GymChal All-Access Pro",
       monthlyFeeUsd: 69,
       membershipStartDate: "Nov 16, 2026",
       cycleStartDate: "Nov 16, 2026",
@@ -182,9 +184,29 @@ test("Payment integrity: Member cannot verify their own payment or activate memb
       updatedAt: serverTimestamp(),
     })
   );
+
+  await assertSucceeds(
+    aliceMemRef.update({
+      userId: ALICE_UID,
+      planName: "GymChal All-Access Pro",
+      monthlyFeeUsd: 69,
+      membershipStartDate: "Nov 20, 2026",
+      cycleStartDate: "Nov 20, 2026",
+      cycleEndDate: "Dec 20, 2026",
+      nextRenewalDate: "Dec 20, 2026",
+      status: "ACTIVE",
+      autoRenewEnabled: false,
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Cross-user isolation: Bob CANNOT read or update Alice's membership
+  const bobMemRef = bobDb.collection("users").doc(ALICE_UID).collection("memberships").doc("current");
+  await assertFails(bobMemRef.get());
+  await assertFails(bobMemRef.update({ status: "EXPIRED", updatedAt: serverTimestamp() }));
 });
 
-test("Leaderboard integrity: Member cannot inflate streak or grant referrals/monthly winner", async () => {
+test("Leaderboard integrity: Weekend +2 Sunday-holiday sync allowed, arbitrary inflation blocked", async () => {
   const aliceDb = getDb(testEnv.authenticatedContext(ALICE_UID));
   const statRef = aliceDb.collection("leaderboard_stats").doc(ALICE_UID);
 
@@ -218,6 +240,16 @@ test("Leaderboard integrity: Member cannot inflate streak or grant referrals/mon
       verifiedReferralsCount: 0,
       isMonthlyWinner: false,
       monthKey: "2026-11",
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Weekend Sunday holiday +2 sync (Sat 1 -> Sun holiday + Mon = 3) succeeds
+  await assertSucceeds(
+    statRef.update({
+      currentStreakDays: 3,
+      longestStreakDays: 3,
+      monthlyVisits: 2,
       updatedAt: serverTimestamp(),
     })
   );

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -64,12 +63,11 @@ import com.example.features.membership.MyMembershipScreen
 import com.example.features.notifications.NotificationsViewModel
 import com.example.features.nutrition.DailyGoalsScreen
 import com.example.features.nutrition.NutritionGoalsViewModel
-import com.example.features.profile.AppUpdatesScreen
 import com.example.features.profile.MemberProfileScreen
 import com.example.features.profile.ProfileViewModel
+import com.example.features.splash.ClearLoadingScreen
 import com.example.features.splash.SplashScreen
 import com.example.services.GymAuthManager
-import com.example.ui.components.ApexPulseLogo
 import com.example.ui.theme.AppThemeMode
 import com.example.updater.AppUpdateManager
 import com.example.updater.AutoUpdateDialog
@@ -96,7 +94,6 @@ fun ApexPulseAppNavHost(
     val adminRepository = remember(appContext) { AdminFirestoreRepository(appContext) }
 
     var splashFinished by remember { mutableStateOf(false) }
-    var pauseAccountGate by remember { mutableStateOf(AppConfig.PAUSE_ACCOUNT_GATE) }
     val initialUser = remember(appContext) { safeFirebaseAuth(appContext)?.currentUser }
     val firebaseUser by remember(appContext) {
         GymAuthManager.authStateFlow(context = appContext)
@@ -105,8 +102,16 @@ fun ApexPulseAppNavHost(
     // Attempt Credential Manager silent auto-sign-in and check GitHub Releases for updates on app launch
     LaunchedEffect(appContext) {
         AppUpdateManager.checkForUpdatesOnLaunch(appContext)
-        if (!AppConfig.PAUSE_ACCOUNT_GATE && safeFirebaseAuth(appContext)?.currentUser == null) {
+        if (safeFirebaseAuth(appContext)?.currentUser == null) {
             GymAuthManager.attemptSilentSignIn(context)
+        }
+    }
+
+    LaunchedEffect(openAppUpdatesRequested) {
+        if (openAppUpdatesRequested) {
+            onConsumedOpenAppUpdates()
+            AppUpdateManager.openUpdateDialog()
+            AppUpdateManager.checkForUpdates(appContext, force = true)
         }
     }
 
@@ -124,24 +129,6 @@ fun ApexPulseAppNavHost(
         }
     )
 
-    if (firebaseUser == null && pauseAccountGate) {
-        AuthenticatedMemberNavShell(
-            uid = AppConfig.PREVIEW_GUEST_UID,
-            userEmail = "member@gymchal.fit",
-            isBackendAdminAuthorized = false,
-            repository = repository,
-            adminRepository = adminRepository,
-            authViewModel = authViewModel,
-            onPreviewSignOut = { pauseAccountGate = false },
-            currentThemeMode = currentThemeMode,
-            onChangeThemeMode = onChangeThemeMode,
-            openAppUpdatesRequested = openAppUpdatesRequested,
-            onConsumedOpenAppUpdates = onConsumedOpenAppUpdates,
-            modifier = modifier
-        )
-        return
-    }
-
     if (firebaseUser == null) {
         // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
         val authNavController = rememberNavController()
@@ -157,10 +144,7 @@ fun ApexPulseAppNavHost(
                     viewModel = authViewModel,
                     onNavigateToRegister = {
                         authNavController.navigate(AppRoutes.ROUTE_REGISTER)
-                    },
-                    onContinueWithoutSignIn = if (AppConfig.PAUSE_ACCOUNT_GATE) {
-                        { pauseAccountGate = true }
-                    } else null
+                    }
                 )
             }
             composable(AppRoutes.ROUTE_REGISTER) {
@@ -208,25 +192,10 @@ fun ApexPulseAppNavHost(
 
         when (val currentGate = gateState) {
             ProfileGateState.Loading -> {
-                Box(
+                ClearLoadingScreen(
+                    statusLabel = "Signing in",
                     modifier = modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        ApexPulseLogo(size = 56.dp)
-                        CircularProgressIndicator()
-                        Text(
-                            text = "Signing into GymChal...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                )
             }
 
             is ProfileGateState.Error -> {
@@ -265,25 +234,10 @@ fun ApexPulseAppNavHost(
                 val resolvedAdmin = isBackendAdminState
                 val profileDoc = currentGate.profile
                 if (resolvedAdmin == null) {
-                    Box(
+                    ClearLoadingScreen(
+                        statusLabel = "Entering",
                         modifier = modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.background),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            ApexPulseLogo(size = 56.dp)
-                            CircularProgressIndicator()
-                            Text(
-                                text = "Verifying club access...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    )
                 } else if (profileDoc == null) {
                     LaunchedEffect(uid) {
                         authViewModel.prefillRegistrationFromUser(
@@ -343,10 +297,8 @@ private fun AuthenticatedMemberNavShell(
     LaunchedEffect(openAppUpdatesRequested) {
         if (openAppUpdatesRequested) {
             onConsumedOpenAppUpdates()
-            AppUpdateManager.dismissAutoUpdateDialog()
-            navController.navigate(AppRoutes.ROUTE_APP_UPDATES) {
-                launchSingleTop = true
-            }
+            AppUpdateManager.openUpdateDialog()
+            AppUpdateManager.checkForUpdates(context.applicationContext, force = true)
         }
     }
 
@@ -429,7 +381,7 @@ private fun AuthenticatedMemberNavShell(
                     onNavigateToAnnouncements = { navController.navigate(AppRoutes.ROUTE_ANNOUNCEMENTS) },
                     onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) },
                     updateState = appUpdateState,
-                    onNavigateToAppUpdates = { navController.navigate(AppRoutes.ROUTE_APP_UPDATES) },
+                    onNavigateToAppUpdates = { AppUpdateManager.openUpdateDialog() },
                     onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() }
                 )
             }
@@ -453,7 +405,12 @@ private fun AuthenticatedMemberNavShell(
                     currentThemeMode = currentThemeMode,
                     onChangeThemeMode = onChangeThemeMode,
                     onNavigateToMembership = { navController.navigate(AppRoutes.ROUTE_MY_MEMBERSHIP) },
-                    onNavigateToAppUpdates = { navController.navigate(AppRoutes.ROUTE_APP_UPDATES) },
+                    onNavigateToAppUpdates = {
+                        AppUpdateManager.openUpdateDialog()
+                        if (!appUpdateState.hasNewerRelease || !appUpdateState.hasDownloadableApk) {
+                            profileViewModel.checkForAppUpdates(context)
+                        }
+                    },
                     isAdminAuthorized = isBackendAdminAuthorized,
                     onNavigateToAdminPreview = { navController.navigate(AppRoutes.ROUTE_ADMIN_PORTAL) },
                     onLogout = {
@@ -476,13 +433,6 @@ private fun AuthenticatedMemberNavShell(
             composable(AppRoutes.ROUTE_ANNOUNCEMENTS) {
                 AnnouncementsScreen(
                     viewModel = announcementsViewModel,
-                    onNavigateBack = { navController.popBackStack() }
-                )
-            }
-
-            composable(AppRoutes.ROUTE_APP_UPDATES) {
-                AppUpdatesScreen(
-                    viewModel = profileViewModel,
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
@@ -540,15 +490,10 @@ private fun AuthenticatedMemberNavShell(
         }
     }
 
-    if (appUpdateState.shouldShowAutoUpdateDialog && currentRoute != AppRoutes.ROUTE_APP_UPDATES) {
+    if (appUpdateState.shouldShowAutoUpdateDialog) {
         AutoUpdateDialog(
             state = appUpdateState,
-            onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() },
-            onOpenUpdatesScreen = {
-                navController.navigate(AppRoutes.ROUTE_APP_UPDATES) {
-                    launchSingleTop = true
-                }
-            }
+            onDismiss = { AppUpdateManager.dismissAutoUpdateDialog() }
         )
     }
 }

@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -99,63 +100,69 @@ fun QrAttendanceScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "COMMON ENTRANCE CHECK-IN",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = semantic.accentVolt
-                    )
-                    Text(
-                        text = "QR Attendance",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    val member = state.currentMember
-                    if (member != null) {
-                        Text(
-                            text = "Signed in as ${member.fullName} (${member.memberCode})",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    text = "Check-In",
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground
+                )
             }
 
-            // Today's Attendance Status Card
+            // Eye-Comfort Today's Status Bar
             item {
                 val checkedIn = state.todayStatus == TodayAttendanceState.CHECKED_IN
+                val statusBg = if (checkedIn) {
+                    semantic.activeGreenContainer.copy(alpha = 0.52f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                }
+                val statusBorder = if (checkedIn) {
+                    semantic.activeGreen.copy(alpha = 0.35f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                }
+                val iconBg = if (checkedIn) {
+                    semantic.activeGreen.copy(alpha = 0.16f)
+                } else {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                }
+                val iconTint = if (checkedIn) semantic.activeGreen else MaterialTheme.colorScheme.primary
+
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("qr_today_status_card"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (checkedIn) semantic.activeGreenContainer else MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(
-                        1.dp,
-                        if (checkedIn) semantic.activeGreen.copy(alpha = 0.5f)
-                        else MaterialTheme.colorScheme.outlineVariant
-                    )
+                    shape = RoundedCornerShape(18.dp),
+                    color = statusBg,
+                    border = BorderStroke(1.dp, statusBorder)
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                            contentDescription = state.todayStatus.label,
-                            tint = if (checkedIn) semantic.activeGreen else semantic.warningAmber,
-                            modifier = Modifier.size(26.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(iconBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
+                                contentDescription = state.todayStatus.label,
+                                tint = iconTint,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Today's Status: ${state.todayStatus.label}",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                text = if (checkedIn) "Checked In" else "Not Checked In",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = if (checkedIn) "Your attendance is synced for today's streak."
-                                else "Point your camera at the reception QR poster when entering the club.",
+                                text = if (checkedIn) "${state.currentMember?.stats?.currentStreakDays ?: 1}d streak active"
+                                else "Today",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -167,8 +174,8 @@ fun QrAttendanceScreen(
             if (!state.isQrEnabled) {
                 item {
                     InfoCalloutBanner(
-                        title = "Entrance QR Temporarily Paused",
-                        description = "Club administration has temporarily paused entrance QR check-ins. Contact the front desk for assistance.",
+                        title = "Check-In Paused",
+                        description = "QR check-in is paused.",
                         icon = Icons.Rounded.ErrorOutline,
                         accentColor = semantic.alertCoral,
                         containerColor = semantic.alertCoralContainer
@@ -176,7 +183,7 @@ fun QrAttendanceScreen(
                 }
             }
 
-            // Large QR Scanner Area + CameraX Preview + Camera Permission State
+            // QR Scanner Viewfinder
             item {
                 QrScannerViewfinder(
                     hasCameraPermission = hasCameraPermission,
@@ -193,7 +200,7 @@ fun QrAttendanceScreen(
                 )
             }
 
-            // Optional Reception Code Entry for Desk/Accessibility Fallback
+            // Manual Desk Code Fallback
             if (state.allowStaticFallback && state.isQrEnabled) {
                 item {
                     OutlinedButton(
@@ -211,12 +218,12 @@ fun QrAttendanceScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text("Enter Reception Desk Code Manually")
+                        Text("Enter Desk Code")
                     }
                 }
             }
 
-            // Scan Error Card (Duplicate Check-In / Expired Screenshot / Unrecognized Code)
+            // Scan Error Card
             if (state.scanState is QrScanUiState.Error) {
                 val error = state.scanState as QrScanUiState.Error
                 item {
@@ -237,7 +244,7 @@ fun QrAttendanceScreen(
                                 imageVector = Icons.Rounded.ErrorOutline,
                                 contentDescription = "Scan blocked",
                                 tint = semantic.alertCoral,
-                                modifier = Modifier.size(30.dp)
+                                modifier = Modifier.size(28.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -259,7 +266,7 @@ fun QrAttendanceScreen(
                 }
             }
 
-            // Attendance Confirmation State
+            // Attendance Confirmation Card
             if (state.scanState is QrScanUiState.Confirmed) {
                 val confirmed = state.scanState as QrScanUiState.Confirmed
                 item {
@@ -280,22 +287,17 @@ fun QrAttendanceScreen(
                                 imageVector = Icons.Rounded.VerifiedUser,
                                 contentDescription = "Attendance Confirmed",
                                 tint = semantic.activeGreen,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Attendance Confirmed!",
+                                    text = "Checked In!",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "${confirmed.memberName} (${confirmed.memberCode}) • ${confirmed.timestamp}",
+                                    text = "${confirmed.timestamp} • ${confirmed.updatedStreakDays}d streak",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "Streak synced (${confirmed.updatedStreakDays}d) via ${confirmed.entranceCode}",
-                                    style = MaterialTheme.typography.labelSmall,
                                     color = semantic.activeGreen
                                 )
                             }
@@ -304,21 +306,10 @@ fun QrAttendanceScreen(
                 }
             }
 
-            // Common Entrance QR Instructions
-            item {
-                InfoCalloutBanner(
-                    title = "How Common Entrance QR Works",
-                    description = "All members scan the same physical QR code displayed at the GymChal entrance desk. Rotating security tokens and daily duplicate guards protect your club streak.",
-                    icon = Icons.Rounded.Info,
-                    accentColor = semantic.infoCyan,
-                    containerColor = semantic.infoCyanContainer
-                )
-            }
-
             // Recent Attendance History
             item {
                 Spacer(modifier = Modifier.height(2.dp))
-                SectionHeader(title = "Recent Attendance History")
+                SectionHeader(title = "Recent Check-Ins")
             }
 
             if (state.recentHistory.isEmpty() && !state.isLoading) {
@@ -326,7 +317,7 @@ fun QrAttendanceScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.QrCode2,
                         title = "No Check-Ins Yet",
-                        subtitle = "Scan the common entrance QR on your next visit to start your attendance streak."
+                        subtitle = "Scan QR to start your streak."
                     )
                 }
             } else {
@@ -340,24 +331,17 @@ fun QrAttendanceScreen(
     if (showManualCodeDialog) {
         AlertDialog(
             onDismissRequest = { showManualCodeDialog = false },
-            title = { Text("Enter Reception Entrance Code") },
+            title = { Text("Desk Code") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Enter the entrance code displayed at reception (e.g. ${state.expectedEntranceCode}).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = manualPayloadInput,
-                        onValueChange = { manualPayloadInput = it },
-                        singleLine = true,
-                        label = { Text("Entrance QR Code") },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("qr_manual_payload_input")
-                    )
-                }
+                OutlinedTextField(
+                    value = manualPayloadInput,
+                    onValueChange = { manualPayloadInput = it },
+                    singleLine = true,
+                    label = { Text("Entrance Code") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("qr_manual_payload_input")
+                )
             },
             confirmButton = {
                 TextButton(

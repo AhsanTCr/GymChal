@@ -182,6 +182,31 @@ class GymArchitectureTest {
     }
 
     @Test
+    fun `sunday holiday adds automatic plus 1 streak day after saturday scan and bridges to monday`() {
+        // 2026-11-14 is Saturday, 2026-11-15 is Sunday, 2026-11-16 is Monday
+        val sunday = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 15, 11, 0, 0) }
+        val satOnly = listOf(AttendanceRecordDoc(dateKey = "2026-11-14"))
+        val sundayMetrics = StreakAndLeaderboardEngine.computeAttendanceMetrics(satOnly, sunday)
+        assertEquals(2, sundayMetrics.currentStreakDays)
+        assertEquals(1, sundayMetrics.totalWorkouts)
+
+        val monday = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 16, 11, 0, 0) }
+        val satAndMon = listOf(
+            AttendanceRecordDoc(dateKey = "2026-11-14"),
+            AttendanceRecordDoc(dateKey = "2026-11-16")
+        )
+        val mondayMetrics = StreakAndLeaderboardEngine.computeAttendanceMetrics(satAndMon, monday)
+        assertEquals(3, mondayMetrics.currentStreakDays)
+        assertEquals(3, mondayMetrics.longestStreakDays)
+        assertEquals(2, mondayMetrics.totalWorkouts)
+
+        // Missing Monday breaks the streak by Tuesday
+        val tuesday = Calendar.getInstance().apply { set(2026, Calendar.NOVEMBER, 17, 11, 0, 0) }
+        val tuesdayMetrics = StreakAndLeaderboardEngine.computeAttendanceMetrics(satOnly, tuesday)
+        assertEquals(0, tuesdayMetrics.currentStreakDays)
+    }
+
+    @Test
     fun `leaderboard engine ranks members accurately across all four categories`() {
         val stats = listOf(
             LeaderboardStatDoc(userId = "u1", memberName = "Jordan", currentStreakDays = 10, healthyHabitsScore = 75, weeklyTargetMetWeeks = 4, verifiedReferralsCount = 1),

@@ -18,7 +18,6 @@ object AppRoutes {
     // Secondary Member screens
     const val ROUTE_MY_MEMBERSHIP = "my_membership"
     const val ROUTE_ANNOUNCEMENTS = "announcements"
-    const val ROUTE_APP_UPDATES = "app_updates"
 
     // Admin Dashboard route
     const val ROUTE_ADMIN_PORTAL = "admin_portal"

@@ -143,9 +143,16 @@ object AppUpdateManager {
     @Volatile
     private var activeInstallToken: String? = null
 
+    @Volatile
+    private var userCancelledTag: String? = null
+
     fun checkForUpdatesOnLaunch(context: Context) {
         if (_state.value.hasCheckedLaunch) return
         checkForUpdates(context = context, force = false)
+    }
+
+    fun openUpdateDialog() {
+        _state.update { it.copy(dialogDismissedForTag = null) }
     }
 
     fun checkForUpdates(context: Context, force: Boolean = true) {
@@ -256,6 +263,14 @@ object AppUpdateManager {
                                     isReadyToInstall = existingVerified != null
                                 )
                             }
+
+                            if (existingVerified == null && (force || userCancelledTag != releaseKey)) {
+                                if (force) userCancelledTag = null
+                                downloadAndInstallUpdate(
+                                    context = appContext,
+                                    launchInstallerOnReady = force
+                                )
+                            }
                         }
                     }
                 }
@@ -263,7 +278,10 @@ object AppUpdateManager {
         }
     }
 
-    fun downloadAndInstallUpdate(context: Context) {
+    fun downloadAndInstallUpdate(
+        context: Context,
+        launchInstallerOnReady: Boolean = true
+    ) {
         val appContext = context.applicationContext
         val current = _state.value
 
@@ -357,6 +375,10 @@ object AppUpdateManager {
                 _state.update {
                     it.copy(
                         verifiedApk = verified,
+                        stage = if (launchInstallerOnReady) it.stage else {
+                            if (canRequestInstallPackages(appContext)) AppUpdateStage.READY_TO_INSTALL
+                            else AppUpdateStage.PERMISSION_REQUIRED
+                        },
                         statusMessage = if (verified.digestVerified) {
                             "Verified v${verified.versionName} (${verified.packageName}) & SHA-256 digest."
                         } else {
@@ -366,7 +388,16 @@ object AppUpdateManager {
                     )
                 }
 
-                proceedWithVerifiedApk(appContext, finalFile)
+                if (launchInstallerOnReady) {
+                    proceedWithVerifiedApk(appContext, finalFile)
+                } else {
+                    NotificationHelper.showAppUpdateNotification(
+                        context = appContext,
+                        version = release.version,
+                        summary = release.highlights.firstOrNull().orEmpty(),
+                        isReadyToInstall = true
+                    )
+                }
             } catch (_: CancellationException) {
                 runCatching { partFile.delete() }
                 val revertStage = if (_state.value.hasNewerRelease) {
@@ -399,6 +430,7 @@ object AppUpdateManager {
     }
 
     fun cancelDownload() {
+        userCancelledTag = _state.value.releaseKey
         downloadJob?.cancel()
         downloadJob = null
     }

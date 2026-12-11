@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,8 +60,7 @@ import kotlin.math.roundToInt
 @Composable
 fun AutoUpdateDialog(
     state: AppUpdateManagerState,
-    onDismiss: () -> Unit,
-    onOpenUpdatesScreen: (() -> Unit)? = null
+    onDismiss: () -> Unit
 ) {
     val release = state.release ?: return
     val context = LocalContext.current
@@ -168,6 +168,33 @@ fun AutoUpdateDialog(
                 }
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = semantic.alertCoralContainer.copy(alpha = 0.72f),
+                    border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_update_warning_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WarningAmber,
+                            contentDescription = null,
+                            tint = semantic.alertCoral,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Install update or app will stop working.",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = semantic.alertCoral
+                        )
+                    }
+                }
 
                 if (release.highlights.isNotEmpty() && !isDownloading && !isVerifying) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -368,23 +395,8 @@ fun AutoUpdateDialog(
                     if (!isBusy) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (onOpenUpdatesScreen != null) {
-                                Arrangement.SpaceBetween
-                            } else {
-                                Arrangement.End
-                            }
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            if (onOpenUpdatesScreen != null) {
-                                TextButton(
-                                    onClick = {
-                                        onDismiss()
-                                        onOpenUpdatesScreen()
-                                    },
-                                    modifier = Modifier.testTag("auto_update_details_button")
-                                ) {
-                                    Text("View Details")
-                                }
-                            }
                             TextButton(
                                 onClick = onDismiss,
                                 modifier = Modifier.testTag("auto_update_later_button")

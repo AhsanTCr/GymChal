@@ -6,7 +6,9 @@ import com.example.database.MemberFirestoreRepository
 import com.example.database.toFriendlyFirestoreMessage
 import com.example.models.MembershipOverview
 import com.example.models.PaymentRequestItem
+import com.example.utils.DateTimeUtils
 import com.example.utils.MembershipCycleCalculator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,7 +80,7 @@ class MembershipViewModel(
         emit(
             MembershipUiState(
                 isLoading = false,
-                errorMessage = error.toFriendlyFirestoreMessage("Unable to load membership details.")
+                errorMessage = error.toFriendlyFirestoreMessage("Unable to load membership.")
             )
         )
     }.stateIn(
@@ -87,10 +89,10 @@ class MembershipViewModel(
         initialValue = MembershipUiState(isLoading = true)
     )
 
-    fun submitPaymentNotification(paymentMethod: String, referenceNote: String) {
-        val current = uiState.value
-        val overview = current.overview ?: return
-        if (current.isSubmittingPayment) return
+    fun updateMembershipDates(startDateUtcMillis: Long, renewalDateUtcMillis: Long) {
+        if (_isSubmitting.value) return
+        val startLabel = DateTimeUtils.formatUtcPickerDate(startDateUtcMillis)
+        val renewalLabel = DateTimeUtils.formatUtcPickerDate(renewalDateUtcMillis)
 
         _isSubmitting.value = true
         _actionError.value = null
@@ -98,20 +100,43 @@ class MembershipViewModel(
 
         viewModelScope.launch {
             try {
-                repository.submitPaymentRequest(
-                    memberName = current.memberName,
-                    memberCode = current.memberCode,
-                    amountFormatted = overview.monthlyFeeFormatted.substringBefore(" /"),
-                    paymentMethod = paymentMethod,
-                    referenceNote = referenceNote
+                repository.updateMembershipDates(
+                    startDateLabel = startLabel,
+                    renewalDateLabel = renewalLabel
                 )
                 _isSubmitting.value = false
-                _submissionMessage.value =
-                    "Payment notification submitted for club admin verification. Your cycle activates once verified."
+                _submissionMessage.value = "Dates updated"
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _isSubmitting.value = false
-                _actionError.value = e.toFriendlyFirestoreMessage("Could not submit payment notification.")
+                _actionError.value = e.toFriendlyFirestoreMessage("Unable to update dates.")
             }
         }
+    }
+
+    fun markMembershipPaid() {
+        if (_isSubmitting.value) return
+        _isSubmitting.value = true
+        _actionError.value = null
+        _submissionMessage.value = null
+
+        viewModelScope.launch {
+            try {
+                repository.markMembershipPaid()
+                _isSubmitting.value = false
+                _submissionMessage.value = "Paid"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _isSubmitting.value = false
+                _actionError.value = e.toFriendlyFirestoreMessage("Unable to update status.")
+            }
+        }
+    }
+
+    fun clearMessage() {
+        _submissionMessage.value = null
+        _actionError.value = null
     }
 }

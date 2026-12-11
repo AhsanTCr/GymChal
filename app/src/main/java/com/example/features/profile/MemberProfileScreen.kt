@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +22,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
@@ -38,11 +40,16 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,10 +73,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.features.notifications.NotificationPreferencesDialog
 import com.example.features.notifications.NotificationsViewModel
+import com.example.models.UpdateAvailabilityState
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.MembershipStatusBadge
@@ -77,6 +87,9 @@ import com.example.ui.components.RoleBadge
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalGymSemanticColors
+import com.example.updater.AppUpdateManager
+import com.example.updater.AppUpdateStage
+import kotlinx.coroutines.delay
 
 @Composable
 fun MemberProfileScreen(
@@ -94,13 +107,14 @@ fun MemberProfileScreen(
     val state by profileViewModel.uiState.collectAsStateWithLifecycle()
     val notifPrefs by notificationsViewModel.preferences.collectAsStateWithLifecycle()
     val notifStatus by notificationsViewModel.statusMessage.collectAsStateWithLifecycle()
+    val updaterState by AppUpdateManager.state.collectAsStateWithLifecycle()
     val semantic = LocalGymSemanticColors.current
     val context = LocalContext.current
 
     var showNotificationDialog by remember { mutableStateOf(false) }
     var showAttendanceHistoryDialog by remember { mutableStateOf(false) }
     var showEditProfileDialog by remember { mutableStateOf(false) }
-    var copiedReferral by remember { mutableStateOf(false) }
+    var showProfileMenu by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
@@ -108,6 +122,13 @@ fun MemberProfileScreen(
             uri?.let { profileViewModel.updateProfilePhoto(context, it.toString()) }
         }
     )
+
+    LaunchedEffect(state.profileStatusMessage) {
+        if (!state.profileStatusMessage.isNullOrBlank()) {
+            delay(3000)
+            profileViewModel.clearProfileMessage()
+        }
+    }
 
     val member = state.member
     val membership = state.membership
@@ -135,7 +156,7 @@ fun MemberProfileScreen(
             EmptyStateView(
                 icon = Icons.Rounded.FitnessCenter,
                 title = "Profile Unavailable",
-                subtitle = state.profileStatusMessage ?: "Unable to load member details."
+                subtitle = state.profileStatusMessage ?: "Try again."
             )
         }
         return
@@ -154,11 +175,11 @@ fun MemberProfileScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Profile Hero Card
+            // 1. Clean Profile Hero Card with Three-Dots Action Menu
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
@@ -167,185 +188,146 @@ fun MemberProfileScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Box(contentAlignment = Alignment.BottomEnd) {
-                                MemberAvatar(
-                                    fullName = member.fullName,
-                                    avatarUri = member.avatarUri,
-                                    size = 76.dp,
-                                    borderColor = MaterialTheme.colorScheme.primary
-                                )
-                                Surface(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("profile_edit_photo_button"),
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    onClick = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Change profile photo",
-                                            tint = MaterialTheme.colorScheme.onPrimary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            MemberAvatar(
+                                fullName = member.fullName,
+                                avatarUri = member.avatarUri,
+                                size = 68.dp,
+                                borderColor = MaterialTheme.colorScheme.primary
+                            )
+
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RoleBadge(role = member.role)
-                                    TextButton(
-                                        onClick = { showEditProfileDialog = true },
-                                        modifier = Modifier.testTag("profile_edit_details_button")
-                                    ) {
-                                        Text("Edit Profile")
-                                    }
-                                }
                                 Text(
                                     text = member.fullName,
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "Member ID ${member.memberCode} • Since ${member.joinedDate}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    RoleBadge(role = member.role)
+                                    Text(
+                                        text = member.memberCode,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Box {
+                                IconButton(
+                                    onClick = { showProfileMenu = true },
+                                    modifier = Modifier.testTag("profile_more_menu_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "Profile options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showProfileMenu,
+                                    onDismissRequest = { showProfileMenu = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Change Photo") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.AddAPhoto, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showProfileMenu = false
+                                            photoPickerLauncher.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("profile_menu_change_photo")
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Edit Profile") },
+                                        leadingIcon = {
+                                            Icon(Icons.Rounded.Edit, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showProfileMenu = false
+                                            showEditProfileDialog = true
+                                        },
+                                        modifier = Modifier.testTag("profile_menu_edit_details")
+                                    )
+                                    if (state.referralCode.isNotBlank()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Copy Referral Code") },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.ContentCopy, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showProfileMenu = false
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                clipboard?.setPrimaryClip(
+                                                    ClipData.newPlainText("GymChal Referral", state.referralCode)
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("profile_menu_copy_referral")
+                                        )
+                                    }
+                                }
                             }
                         }
 
-                        if (!state.profileStatusMessage.isNullOrBlank()) {
+                        AnimatedVisibility(visible = !state.profileStatusMessage.isNullOrBlank()) {
                             Surface(
-                                shape = MaterialTheme.shapes.small,
+                                shape = RoundedCornerShape(12.dp),
                                 color = semantic.infoCyanContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = state.profileStatusMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = semantic.infoCyan,
-                                    modifier = Modifier.padding(10.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = state.profileStatusMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = semantic.infoCyan,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { profileViewModel.clearProfileMessage() },
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .testTag("profile_status_dismiss_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Dismiss",
+                                            tint = semantic.infoCyan,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Phone,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = member.phone,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Email,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = member.email,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FitnessCenter,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = member.fitnessGoal,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-
+                        ProfileInfoRow(icon = Icons.Rounded.Phone, value = member.phone)
+                        ProfileInfoRow(icon = Icons.Rounded.Email, value = member.email)
+                        ProfileInfoRow(icon = Icons.Rounded.FitnessCenter, value = member.fitnessGoal)
                         if (state.referralCode.isNotBlank()) {
-                            Surface(
-                                shape = MaterialTheme.shapes.small,
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CardGiftcard,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Column {
-                                            Text(
-                                                text = "Your Referral Code: ${state.referralCode}",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                            Text(
-                                                text = if (copiedReferral) "Copied to clipboard!"
-                                                else "${member.stats.referralsCount} verified referrals",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            clipboard?.setPrimaryClip(ClipData.newPlainText("GymChal Referral", state.referralCode))
-                                            copiedReferral = true
-                                        },
-                                        modifier = Modifier.testTag("profile_copy_referral_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy referral code",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                            }
+                            ProfileInfoRow(
+                                icon = Icons.Rounded.CardGiftcard,
+                                value = "${state.referralCode} • ${member.stats.referralsCount} referrals"
+                            )
                         }
                     }
                 }
@@ -417,7 +399,7 @@ fun MemberProfileScreen(
                         MetricStatCard(
                             label = "Active Streak",
                             value = "${member.stats.currentStreakDays}d",
-                            caption = "Longest: ${member.stats.longestStreakDays} days",
+                            caption = "Best: ${member.stats.longestStreakDays}d",
                             icon = Icons.Rounded.LocalFireDepartment,
                             accentColor = semantic.warningAmber,
                             modifier = Modifier.weight(1f)
@@ -425,7 +407,7 @@ fun MemberProfileScreen(
                         MetricStatCard(
                             label = "Total Workouts",
                             value = "${member.stats.totalWorkouts}",
-                            caption = "${member.stats.monthlyWorkouts} visits this month",
+                            caption = "${member.stats.monthlyWorkouts} this month",
                             icon = Icons.Rounded.FitnessCenter,
                             accentColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
@@ -438,7 +420,7 @@ fun MemberProfileScreen(
                         MetricStatCard(
                             label = "Club Rank",
                             value = if (member.stats.leaderboardRank > 0) "#${member.stats.leaderboardRank}" else "--",
-                            caption = "Of ${member.stats.totalGymMembers} members",
+                            caption = "Of ${member.stats.totalGymMembers}",
                             icon = Icons.Rounded.EmojiEvents,
                             accentColor = semantic.infoCyan,
                             modifier = Modifier.weight(1f)
@@ -446,7 +428,7 @@ fun MemberProfileScreen(
                         MetricStatCard(
                             label = "Weekly Target",
                             value = "${member.stats.weeklyTargetMetWeeks} wks",
-                            caption = "${member.stats.referralsCount} verified referrals",
+                            caption = "${member.stats.referralsCount} referrals",
                             icon = Icons.Rounded.CalendarToday,
                             accentColor = semantic.activeGreen,
                             modifier = Modifier.weight(1f)
@@ -457,7 +439,7 @@ fun MemberProfileScreen(
 
             // 4. Theme Settings (Light / Dark / System)
             item {
-                SectionHeader(title = "Appearance & Settings")
+                SectionHeader(title = "Appearance")
                 Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -479,7 +461,7 @@ fun MemberProfileScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "App Theme",
+                                text = "Theme",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -503,7 +485,7 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 5. Attendance History, Notification Preferences, App Updates, Reserved Admin
+            // 5. Attendance History, Notification Preferences & Admin Console
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -515,7 +497,7 @@ fun MemberProfileScreen(
                         ProfileActionRow(
                             icon = Icons.Rounded.History,
                             title = "Attendance History",
-                            subtitle = "${state.attendanceHistory.size} verified entrance scans",
+                            subtitle = "${state.attendanceHistory.size} check-ins",
                             accentColor = MaterialTheme.colorScheme.primary,
                             testTag = "profile_attendance_history_row",
                             onClick = { showAttendanceHistoryDialog = true }
@@ -523,8 +505,8 @@ fun MemberProfileScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         ProfileActionRow(
                             icon = Icons.Rounded.NotificationsActive,
-                            title = "Notification Preferences",
-                            subtitle = "Attendance, protein goals & club alerts",
+                            title = "Notifications",
+                            subtitle = "Reminders & alerts",
                             accentColor = semantic.infoCyan,
                             testTag = "profile_notifications_row",
                             onClick = {
@@ -532,36 +514,12 @@ fun MemberProfileScreen(
                                 showNotificationDialog = true
                             }
                         )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        val updateRowSubtitle = when (state.updateInfo.availabilityState) {
-                            com.example.models.UpdateAvailabilityState.UPDATE_AVAILABLE ->
-                                "New v${state.updateInfo.latestVersion} available (installed v${state.updateInfo.installedVersion})"
-                            com.example.models.UpdateAvailabilityState.READY_TO_INSTALL ->
-                                "v${state.updateInfo.latestVersion} verified & ready to install"
-                            com.example.models.UpdateAvailabilityState.CHECKING ->
-                                "Checking GitHub releases..."
-                            com.example.models.UpdateAvailabilityState.UP_TO_DATE ->
-                                "Installed v${state.updateInfo.installedVersion} • Latest v${state.updateInfo.latestVersion}"
-                        }
-                        val updateRowAccent = when (state.updateInfo.availabilityState) {
-                            com.example.models.UpdateAvailabilityState.UPDATE_AVAILABLE,
-                            com.example.models.UpdateAvailabilityState.READY_TO_INSTALL -> semantic.warningAmber
-                            else -> semantic.activeGreen
-                        }
-                        ProfileActionRow(
-                            icon = Icons.Rounded.SystemUpdate,
-                            title = "App Updates",
-                            subtitle = updateRowSubtitle,
-                            accentColor = updateRowAccent,
-                            testTag = "profile_app_updates_row",
-                            onClick = onNavigateToAppUpdates
-                        )
                         if (isAdminAuthorized) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ProfileActionRow(
                                 icon = Icons.Rounded.AdminPanelSettings,
-                                title = "GymChal Admin Console",
-                                subtitle = "Authorized staff & club operations",
+                                title = "Admin Console",
+                                subtitle = "Club operations",
                                 accentColor = semantic.warningAmber,
                                 testTag = "profile_admin_preview_row",
                                 onClick = onNavigateToAdminPreview
@@ -571,13 +529,56 @@ fun MemberProfileScreen(
                 }
             }
 
-            // 6. Logout Option
+            // 6. Single Inline Update Button (No Separate Screen)
+            item {
+                val hasNewer = updaterState.hasNewerRelease && updaterState.hasDownloadableApk
+                val updateLabel = when (updaterState.stage) {
+                    AppUpdateStage.CHECKING -> "Checking..."
+                    AppUpdateStage.DOWNLOADING -> "Downloading ${(updaterState.progressFraction * 100).toInt()}%"
+                    AppUpdateStage.VERIFYING -> "Verifying..."
+                    AppUpdateStage.READY_TO_INSTALL,
+                    AppUpdateStage.PENDING_USER_CONFIRMATION -> "Install v${state.updateInfo.latestVersion}"
+                    AppUpdateStage.PERMISSION_REQUIRED -> "Allow Install (v${state.updateInfo.latestVersion})"
+                    AppUpdateStage.INSTALLING -> "Installing..."
+                    else -> if (hasNewer || state.updateInfo.availabilityState == UpdateAvailabilityState.UPDATE_AVAILABLE) {
+                        "Update to v${state.updateInfo.latestVersion}"
+                    } else {
+                        "Check for Updates (v${state.updateInfo.installedVersion})"
+                    }
+                }
+                val isHighlighted = hasNewer || state.updateInfo.availabilityState != UpdateAvailabilityState.UP_TO_DATE
+                Button(
+                    onClick = onNavigateToAppUpdates,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("profile_inline_update_button"),
+                    shape = MaterialTheme.shapes.medium,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (isHighlighted) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = updateLabel,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+
+            // 7. Logout Option
             item {
                 OutlinedButton(
                     onClick = onLogout,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("profile_logout_button"),
                     shape = MaterialTheme.shapes.medium,
                     border = BorderStroke(1.dp, semantic.alertCoral.copy(alpha = 0.6f))
@@ -589,7 +590,7 @@ fun MemberProfileScreen(
                     )
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(
-                        text = "Log Out of Account",
+                        text = "Log Out",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = semantic.alertCoral
                     )
@@ -616,7 +617,7 @@ fun MemberProfileScreen(
             text = {
                 if (state.attendanceHistory.isEmpty()) {
                     Text(
-                        text = "No verified entrance scans recorded yet.",
+                        text = "No check-ins yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -653,7 +654,7 @@ fun MemberProfileScreen(
 
         AlertDialog(
             onDismissRequest = { showEditProfileDialog = false },
-            title = { Text("Edit Member Profile") },
+            title = { Text("Edit Profile") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -668,7 +669,7 @@ fun MemberProfileScreen(
                     OutlinedTextField(
                         value = draftPhone,
                         onValueChange = { draftPhone = it },
-                        label = { Text("Phone Number") },
+                        label = { Text("Phone") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -677,7 +678,7 @@ fun MemberProfileScreen(
                     OutlinedTextField(
                         value = draftGoal,
                         onValueChange = { draftGoal = it },
-                        label = { Text("Fitness Goal") },
+                        label = { Text("Goal") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -701,6 +702,31 @@ fun MemberProfileScreen(
                     Text("Cancel")
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun ProfileInfoRow(
+    icon: ImageVector,
+    value: String
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

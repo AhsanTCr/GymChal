@@ -19,10 +19,28 @@ data class ComputedAttendanceMetrics(
 
 /**
  * Pure domain engine computing streaks, weekly consistency, and leaderboard rankings.
+ * Automatically grants +1 Sunday holiday day when an active streak reaches Saturday
+ * without requiring a Sunday QR scan.
  */
 object StreakAndLeaderboardEngine {
 
     private val dateKeyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    private const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+
+    private fun Calendar.toEpochDay(): Long {
+        val normalized = (clone() as Calendar).apply {
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val offset = normalized.timeZone.getOffset(normalized.timeInMillis)
+        return (normalized.timeInMillis + offset) / ONE_DAY_MILLIS
+    }
+
+    // Epoch day 0 (1970-01-01) was Thursday; Epoch day 3 (1970-01-04) was Sunday.
+    private fun isSaturdayEpochDay(epochDay: Long): Boolean = Math.floorMod(epochDay - 2L, 7L) == 0L
+    private fun isSundayEpochDay(epochDay: Long): Boolean = Math.floorMod(epochDay - 3L, 7L) == 0L
 
     fun computeAttendanceMetrics(
         records: List<AttendanceRecordDoc>,
@@ -39,24 +57,31 @@ object StreakAndLeaderboardEngine {
             return ComputedAttendanceMetrics(0, 0, 0, 0, 0)
         }
 
-        val dayNumbers = uniqueDates.mapNotNull { key ->
+        val attendanceDays = uniqueDates.mapNotNull { key ->
             runCatching {
                 val parsed = dateKeyFormat.parse(key) ?: return@mapNotNull null
-                val cal = Calendar.getInstance().apply {
-                    time = parsed
-                    set(Calendar.HOUR_OF_DAY, 12)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                cal.timeInMillis / (24L * 60L * 60L * 1000L)
+                Calendar.getInstance().apply { time = parsed }.toEpochDay()
             }.getOrNull()
         }.distinct().sorted()
 
+        val todayDay = todayCalendar.toEpochDay()
+
+        // Add automatic +1 Sunday holiday day for any attended Saturday whose Sunday has arrived (<= todayDay).
+        val effectiveDaySet = attendanceDays.toMutableSet()
+        for (day in attendanceDays) {
+            if (isSaturdayEpochDay(day)) {
+                val sundayHoliday = day + 1L
+                if (sundayHoliday <= todayDay && isSundayEpochDay(sundayHoliday)) {
+                    effectiveDaySet.add(sundayHoliday)
+                }
+            }
+        }
+        val effectiveDays = effectiveDaySet.sorted()
+
         var longest = 1
         var run = 1
-        for (i in 1 until dayNumbers.size) {
-            if (dayNumbers[i] == dayNumbers[i - 1] + 1L) {
+        for (i in 1 until effectiveDays.size) {
+            if (effectiveDays[i] == effectiveDays[i - 1] + 1L) {
                 run++
                 if (run > longest) longest = run
             } else {
@@ -64,19 +89,11 @@ object StreakAndLeaderboardEngine {
             }
         }
 
-        val todayDay = Calendar.getInstance().apply {
-            timeInMillis = todayCalendar.timeInMillis
-            set(Calendar.HOUR_OF_DAY, 12)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis / (24L * 60L * 60L * 1000L)
-
-        // Current streak counts consecutive days ending today OR yesterday (streak stays alive until day ends)
-        val daySet = dayNumbers.toHashSet()
+        // Current streak counts consecutive effective days (scans + Sunday holidays)
+        // ending today OR yesterday (streak stays alive until today ends).
         var currentStreak = 0
-        var probe = if (daySet.contains(todayDay)) todayDay else todayDay - 1L
-        while (daySet.contains(probe)) {
+        var probe = if (effectiveDaySet.contains(todayDay)) todayDay else todayDay - 1L
+        while (effectiveDaySet.contains(probe)) {
             currentStreak++
             probe -= 1L
         }
@@ -84,7 +101,7 @@ object StreakAndLeaderboardEngine {
         val currentMonthPrefix = SimpleDateFormat("yyyy-MM", Locale.US).format(todayCalendar.time)
         val monthlyVisits = uniqueDates.count { it.startsWith(currentMonthPrefix) }
 
-        // Weekly Consistency Champion: count weeks meeting 3+ visits
+        // Weekly Consistency Champion: count weeks meeting target visits
         val weekCounts = mutableMapOf<String, Int>()
         for (key in uniqueDates) {
             val parsed = runCatching { dateKeyFormat.parse(key) }.getOrNull() ?: continue

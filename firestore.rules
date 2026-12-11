@@ -265,7 +265,7 @@ service cloud.firestore {
 
       allow delete: if isAdmin();
 
-      // Membership records: member can read & create initial unverified/expired starter record; ONLY admin can activate/modify cycles
+      // Membership records: member can read, edit cycle dates, and mark paid/active directly; admins retain full access
       match /memberships/{membershipId} {
         allow get: if isValidId(userId) && isValidId(membershipId) && (isOwner(userId) || isAdmin());
         allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -274,14 +274,20 @@ service cloud.firestore {
                          isAdmin() ||
                          (isOwner(userId) &&
                           incoming().userId == request.auth.uid &&
-                          incoming().status == 'EXPIRED' &&
                           incoming().keys().hasAll(['userId', 'planName', 'monthlyFeeUsd', 'membershipStartDate', 'cycleStartDate', 'cycleEndDate', 'nextRenewalDate', 'status', 'autoRenewEnabled', 'updatedAt']) &&
                           incoming().keys().hasOnly(['userId', 'planName', 'monthlyFeeUsd', 'membershipStartDate', 'cycleStartDate', 'cycleEndDate', 'nextRenewalDate', 'status', 'autoRenewEnabled', 'updatedAt']) &&
                           isValidTimestamp(incoming().updatedAt) &&
                           isValidMembershipRecord(incoming()))
                       );
 
-        allow update: if isValidId(userId) && isValidId(membershipId) && isAdmin() && isValidMembershipRecord(incoming());
+        allow update: if isValidId(userId) && isValidId(membershipId) && isValidMembershipRecord(incoming()) && (
+                         isAdmin() ||
+                         (isOwner(userId) &&
+                          incoming().userId == existing().userId &&
+                          incoming().keys().hasAll(['userId', 'planName', 'monthlyFeeUsd', 'membershipStartDate', 'cycleStartDate', 'cycleEndDate', 'nextRenewalDate', 'status', 'autoRenewEnabled', 'updatedAt']) &&
+                          incoming().keys().hasOnly(['userId', 'planName', 'monthlyFeeUsd', 'membershipStartDate', 'cycleStartDate', 'cycleEndDate', 'nextRenewalDate', 'status', 'autoRenewEnabled', 'updatedAt']) &&
+                          isValidTimestamp(incoming().updatedAt))
+                      );
         allow delete: if false;
       }
 
@@ -391,7 +397,7 @@ service cloud.firestore {
                         incoming().userId == existing().userId &&
                         incoming().verifiedReferralsCount == existing().verifiedReferralsCount &&
                         incoming().isMonthlyWinner == existing().isMonthlyWinner &&
-                        incoming().currentStreakDays <= existing().currentStreakDays + 1 &&
+                        incoming().currentStreakDays <= existing().currentStreakDays + 3 &&
                         incoming().monthlyVisits <= existing().monthlyVisits + 1 &&
                         isValidTimestamp(incoming().updatedAt) &&
                         incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'avatarData', 'currentStreakDays', 'longestStreakDays', 'monthlyVisits', 'weeklyTargetMetWeeks', 'healthyHabitsScore', 'monthKey', 'updatedAt']))

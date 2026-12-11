@@ -16,11 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Eco
 import androidx.compose.material.icons.rounded.Egg
 import androidx.compose.material.icons.rounded.Grain
@@ -30,13 +30,10 @@ import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SetMeal
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -59,7 +56,6 @@ import com.example.models.HealthyFoodItem
 import com.example.models.NutritionChartPeriod
 import com.example.models.NutritionReminderSettings
 import com.example.ui.components.CircularGoalRing
-import com.example.ui.components.DataSourceBadge
 import com.example.ui.components.NutritionBarChart
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalGymSemanticColors
@@ -86,25 +82,18 @@ fun DailyGoalsScreen(
             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header + Reminder Button
+            // Minimal Clear Header
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "NUTRITION & HABITS",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = semantic.accentVolt
-                        )
-                        Text(
-                            text = "Daily Fitness Goals",
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                    }
+                    Text(
+                        text = "Daily Goals",
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
                     Surface(
                         shape = MaterialTheme.shapes.small,
                         color = MaterialTheme.colorScheme.surface,
@@ -116,7 +105,7 @@ fun DailyGoalsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Alarm,
-                                contentDescription = "Nutrition Reminder Settings",
+                                contentDescription = "Reminders",
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -141,7 +130,7 @@ fun DailyGoalsScreen(
                 }
             }
 
-            // Dual Progress Rings: Daily Goal + Protein Goal
+            // Dual Progress Rings: Meals & Protein
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -152,7 +141,7 @@ fun DailyGoalsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -160,19 +149,16 @@ fun DailyGoalsScreen(
                             CircularGoalRing(
                                 progress = state.takenCount.toFloat() / state.dailyFoodTarget.coerceAtLeast(1),
                                 centerTitle = "${state.takenCount}/${state.dailyFoodTarget}",
-                                centerSubtitle = "foods",
+                                centerSubtitle = "meals",
                                 ringColor = semantic.activeGreen,
-                                size = 84.dp,
+                                size = 86.dp,
                                 strokeWidth = 8.dp
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Daily Food Goal",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "Meals",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
-                            )
-                            DataSourceBadge(
-                                source = if (state.takenCount > 0) DataSourceType.LOGGED else DataSourceType.MISSING
                             )
                         }
 
@@ -180,19 +166,19 @@ fun DailyGoalsScreen(
                             CircularGoalRing(
                                 progress = state.loggedProteinGrams.toFloat() / state.proteinGoalGrams.coerceAtLeast(1),
                                 centerTitle = "${state.loggedProteinGrams}g",
-                                centerSubtitle = "of ${state.proteinGoalGrams}g",
+                                centerSubtitle = "/ ${state.proteinGoalGrams}g",
                                 ringColor = semantic.infoCyan,
-                                size = 84.dp,
+                                size = 86.dp,
                                 strokeWidth = 8.dp
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Protein Target",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "Protein",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${(state.proteinGoalGrams - state.loggedProteinGrams).coerceAtLeast(0)}g left • ${state.loggedCalories} kcal",
+                                text = "${state.loggedCalories} kcal",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -201,7 +187,7 @@ fun DailyGoalsScreen(
                 }
             }
 
-            // Daily / Weekly / Monthly Charts distinguishing Logged vs Estimated vs Missing ("Not tracked")
+            // Protein Trend Chart
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -219,7 +205,7 @@ fun DailyGoalsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Protein Intake Trends",
+                                text = "Protein Trend",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -230,9 +216,9 @@ fun DailyGoalsScreen(
                                     .sumOf { it.proteinGrams } / trackedCount
                             } else 0
                             val summaryPillText = when (state.selectedPeriod) {
-                                NutritionChartPeriod.DAILY -> "${state.loggedProteinGrams}g today"
-                                NutritionChartPeriod.WEEKLY -> if (trackedCount > 0) "${avgGrams}g avg • $trackedCount/7d" else "0/7d tracked"
-                                NutritionChartPeriod.MONTHLY -> if (trackedCount > 0) "${avgGrams}g avg • $trackedCount/4w" else "0/4w tracked"
+                                NutritionChartPeriod.DAILY -> "${state.loggedProteinGrams}g"
+                                NutritionChartPeriod.WEEKLY -> "${avgGrams}g avg"
+                                NutritionChartPeriod.MONTHLY -> "${avgGrams}g avg"
                             }
                             Surface(
                                 shape = RoundedCornerShape(50),
@@ -265,28 +251,23 @@ fun DailyGoalsScreen(
                 }
             }
 
-            // Healthy Foods Checklist with Servings +/-
+            // Today's Foods Checklist
             item {
-                SectionHeader(
-                    title = "Healthy Foods Checklist",
-                    actionLabel = "Reminders",
-                    onActionClick = { showReminderDialog = true }
-                )
+                SectionHeader(title = "Today's Foods")
             }
 
             items(state.foods, key = { it.id }) { food ->
                 HealthyFoodRowCard(
                     food = food,
-                    onToggleTaken = { viewModel.toggleFoodTaken(food.id) },
                     onIncrementServing = { viewModel.incrementServing(food.id) },
                     onDecrementServing = { viewModel.decrementServing(food.id) }
                 )
             }
 
-            // Food Logging History
+            // 7-Day Log History
             item {
                 Spacer(modifier = Modifier.height(4.dp))
-                SectionHeader(title = "Food Logging History (7 Days)")
+                SectionHeader(title = "Last 7 Days")
             }
 
             items(state.logHistory, key = { it.id }) { history ->
@@ -310,150 +291,105 @@ fun DailyGoalsScreen(
 @Composable
 private fun HealthyFoodRowCard(
     food: HealthyFoodItem,
-    onToggleTaken: () -> Unit,
     onIncrementServing: () -> Unit,
     onDecrementServing: () -> Unit
 ) {
     val semantic = LocalGymSemanticColors.current
+    val active = food.servingsCount > 0
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("food_card_${food.id}"),
-        shape = MaterialTheme.shapes.medium,
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            if (food.isTakenToday) semantic.activeGreen.copy(alpha = 0.55f)
+            if (active) semantic.activeGreen.copy(alpha = 0.5f)
             else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (active) semantic.activeGreenContainer
+                else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(44.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = if (food.isTakenToday) semantic.activeGreenContainer
-                    else MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = iconForFood(food.iconKey),
-                            contentDescription = food.name,
-                            tint = if (food.isTakenToday) semantic.activeGreen
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = food.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "+${food.proteinGrams}g",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = semantic.infoCyan
-                        )
-                    }
-                    Text(
-                        text = food.servingDescription,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = iconForFood(food.iconKey),
+                        contentDescription = food.name,
+                        tint = if (active) semantic.activeGreen
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        DataSourceBadge(source = food.dataSource)
-                        if (food.servingsCount > 0) {
-                            Text(
-                                text = "${food.servingsCount} srv (${food.proteinGrams * food.servingsCount}g)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = semantic.activeGreen
-                            )
-                        }
-                    }
-                }
-
-                if (food.isTakenToday) {
-                    Button(
-                        onClick = onToggleTaken,
-                        modifier = Modifier.testTag("food_taken_btn_${food.id}"),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = semantic.activeGreen,
-                            contentColor = MaterialTheme.colorScheme.background
-                        ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = "Taken",
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.size(4.dp))
-                        Text("Taken", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onToggleTaken,
-                        modifier = Modifier.testTag("food_taken_btn_${food.id}"),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                    ) {
-                        Text("Take", style = MaterialTheme.typography.labelMedium)
-                    }
                 }
             }
 
-            if (food.isTakenToday) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = food.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${food.servingDescription} • ${food.proteinGrams}g",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (active) semantic.activeGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Single Intuitive Servings Stepper
+            Surface(
+                shape = CircleShape,
+                color = if (active) semantic.activeGreenContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                border = BorderStroke(
+                    1.dp,
+                    if (active) semantic.activeGreen.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
-                    Text(
-                        text = "Servings:",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                     IconButton(
                         onClick = onDecrementServing,
+                        enabled = food.servingsCount > 0,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .testTag("food_dec_${food.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Remove,
-                            contentDescription = "Decrease servings",
-                            modifier = Modifier.size(18.dp)
+                            contentDescription = "Decrease ${food.name}",
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                     Text(
                         text = "${food.servingsCount}",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (active) semantic.activeGreen else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
                     IconButton(
                         onClick = onIncrementServing,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(34.dp)
                             .testTag("food_inc_${food.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Add,
-                            contentDescription = "Increase servings",
+                            contentDescription = "Add ${food.name}",
+                            tint = if (active) semantic.activeGreen else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -476,26 +412,20 @@ private fun FoodHistoryRowCard(history: FoodLogHistoryItem) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = history.dateLabel,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = when (history.dataSource) {
-                        DataSourceType.MISSING -> "Not tracked (3+ missing days)"
-                        DataSourceType.ESTIMATED -> "Estimated ~${history.proteinLoggedGrams}g / ${history.proteinGoalGrams}g protein"
-                        DataSourceType.LOGGED -> "${history.foodsTakenCount}/${history.totalFoodsCount} foods • ${history.proteinLoggedGrams}g / ${history.proteinGoalGrams}g protein"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            DataSourceBadge(source = history.dataSource)
+            Text(
+                text = history.dateLabel,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = when (history.dataSource) {
+                    DataSourceType.MISSING -> "No entries"
+                    DataSourceType.ESTIMATED -> "~${history.proteinLoggedGrams}g"
+                    DataSourceType.LOGGED -> "${history.proteinLoggedGrams}g / ${history.proteinGoalGrams}g"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -509,24 +439,21 @@ private fun ReminderSettingsDialog(
     var draft by remember(settings) { mutableStateOf(settings) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Nutrition Reminders") },
+        title = { Text("Reminders") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ReminderToggleRow(
-                    title = "Morning Fuel (${draft.morningTime})",
-                    subtitle = "Eggs, oats & dairy checklist reminder",
+                    title = "Morning (${draft.morningTime})",
                     checked = draft.morningFuelEnabled,
                     onCheckedChange = { draft = draft.copy(morningFuelEnabled = it) }
                 )
                 ReminderToggleRow(
-                    title = "Post-Workout Protein (${draft.postWorkoutTime})",
-                    subtitle = "High-protein meal or shake alert",
+                    title = "Post-Workout (${draft.postWorkoutTime})",
                     checked = draft.postWorkoutProteinEnabled,
                     onCheckedChange = { draft = draft.copy(postWorkoutProteinEnabled = it) }
                 )
                 ReminderToggleRow(
-                    title = "Evening Log Check (${draft.eveningTime})",
-                    subtitle = "Fill missing food entries before midnight",
+                    title = "Evening (${draft.eveningTime})",
                     checked = draft.eveningCheckInEnabled,
                     onCheckedChange = { draft = draft.copy(eveningCheckInEnabled = it) }
                 )
@@ -544,7 +471,6 @@ private fun ReminderSettingsDialog(
 @Composable
 private fun ReminderToggleRow(
     title: String,
-    subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -553,14 +479,7 @@ private fun ReminderToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(text = title, style = MaterialTheme.typography.titleSmall)
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

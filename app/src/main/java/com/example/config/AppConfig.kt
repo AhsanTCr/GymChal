@@ -45,8 +45,7 @@ object AppConfig {
     const val ENABLE_PHASE_2_CLOUD_SYNC = true
     const val ENABLE_PHASE_3_ADMIN_PORTAL = true
 
-    // Temporarily pauses the Google Sign-In / account gate so internal app screens
-    // can be inspected directly. Set to false to re-enable strict Google Sign-In gating.
-    const val PAUSE_ACCOUNT_GATE = true
+    // Strict Google Sign-In gating enabled
+    const val PAUSE_ACCOUNT_GATE = false
     const val PREVIEW_GUEST_UID = "preview_member"
 }

@@ -3,6 +3,7 @@ package com.example.utils
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import java.util.TimeZone
 
 object DateTimeUtils {
 
@@ -35,6 +36,33 @@ object DateTimeUtils {
             add(Calendar.MONTH, 1)
         }
         return "${monthDayFormatter.format(startCal.time)} – ${shortDateFormatter.format(endCal.time)}"
+    }
+
+    /**
+     * Formats UTC midnight millis from Material 3 DatePicker without local-timezone day shift.
+     */
+    fun formatUtcPickerDate(utcMillis: Long): String {
+        val utcFmt = SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        return utcFmt.format(java.util.Date(utcMillis))
+    }
+
+    fun addOneMonthUtcMillis(utcMillis: Long): Long {
+        val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            timeInMillis = utcMillis
+            add(Calendar.MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    fun parseShortDateToUtcPickerMillis(label: String): Long? {
+        val parsed = runCatching {
+            SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(label.trim())
+        }.getOrNull() ?: return null
+        return parsed.time
     }
 
     fun greetingForHour(hourOfDay: Int): String = when (hourOfDay) {

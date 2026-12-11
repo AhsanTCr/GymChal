@@ -439,6 +439,107 @@ class MemberFirestoreRepository(
         }
     }
 
+    suspend fun updateMembershipDates(
+        startDateLabel: String,
+        renewalDateLabel: String
+    ) {
+        if (isPausedGuestSession) {
+            guestMembershipFlow.update { current ->
+                current.copy(
+                    membershipStartDate = startDateLabel,
+                    cycleStartDate = startDateLabel,
+                    cycleEndDate = renewalDateLabel,
+                    nextRenewalDate = renewalDateLabel,
+                    status = "ACTIVE"
+                )
+            }
+            return
+        }
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val docRef = firestore.collection("users").document(uid)
+            .collection("memberships").document("current")
+        val existingSnap = runCatching { docRef.get().await() }.getOrNull()
+        val existing = if (existingSnap != null && existingSnap.exists()) {
+            existingSnap.toObject(MembershipRecordDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+        } else null
+
+        val record = MembershipRecordDoc(
+            userId = uid,
+            planName = existing?.planName?.ifBlank { AppConfig.DEFAULT_PLAN_NAME } ?: AppConfig.DEFAULT_PLAN_NAME,
+            monthlyFeeUsd = existing?.monthlyFeeUsd ?: AppConfig.DEFAULT_MONTHLY_FEE_USD,
+            membershipStartDate = startDateLabel,
+            cycleStartDate = startDateLabel,
+            cycleEndDate = renewalDateLabel,
+            nextRenewalDate = renewalDateLabel,
+            status = existing?.status?.takeIf { it == "ACTIVE" || it == "EXPIRING_SOON" } ?: "ACTIVE",
+            autoRenewEnabled = existing?.autoRenewEnabled ?: false
+        )
+        try {
+            docRef.set(record.toCreateMap()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path) { auth }
+            throw e
+        }
+    }
+
+    suspend fun markMembershipPaid() {
+        val now = Calendar.getInstance()
+        val todayLabel = shortDateFormat.format(now.time)
+        val oneMonthLaterLabel = shortDateFormat.format(
+            (now.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.time
+        )
+
+        if (isPausedGuestSession) {
+            guestMembershipFlow.update { current ->
+                val endParsed = runCatching { shortDateFormat.parse(current.cycleEndDate) }.getOrNull()
+                val hasFutureEnd = endParsed != null && endParsed.time > now.timeInMillis
+                current.copy(
+                    membershipStartDate = current.membershipStartDate.ifBlank { todayLabel },
+                    cycleStartDate = if (hasFutureEnd) current.cycleStartDate else todayLabel,
+                    cycleEndDate = if (hasFutureEnd) current.cycleEndDate else oneMonthLaterLabel,
+                    nextRenewalDate = if (hasFutureEnd) current.nextRenewalDate else oneMonthLaterLabel,
+                    status = "ACTIVE"
+                )
+            }
+            return
+        }
+
+        val firestore = requireDb()
+        val uid = requireUserId()
+        val docRef = firestore.collection("users").document(uid)
+            .collection("memberships").document("current")
+        val existingSnap = runCatching { docRef.get().await() }.getOrNull()
+        val existing = if (existingSnap != null && existingSnap.exists()) {
+            existingSnap.toObject(MembershipRecordDoc::class.java, ServerTimestampBehavior.ESTIMATE)
+        } else null
+
+        val existingEnd = existing?.cycleEndDate?.let { runCatching { shortDateFormat.parse(it) }.getOrNull() }
+        val hasFutureEnd = existingEnd != null && existingEnd.time > now.timeInMillis
+
+        val record = MembershipRecordDoc(
+            userId = uid,
+            planName = existing?.planName?.ifBlank { AppConfig.DEFAULT_PLAN_NAME } ?: AppConfig.DEFAULT_PLAN_NAME,
+            monthlyFeeUsd = existing?.monthlyFeeUsd ?: AppConfig.DEFAULT_MONTHLY_FEE_USD,
+            membershipStartDate = existing?.membershipStartDate?.ifBlank { todayLabel } ?: todayLabel,
+            cycleStartDate = if (hasFutureEnd) existing!!.cycleStartDate else todayLabel,
+            cycleEndDate = if (hasFutureEnd) existing!!.cycleEndDate else oneMonthLaterLabel,
+            nextRenewalDate = if (hasFutureEnd) existing!!.nextRenewalDate else oneMonthLaterLabel,
+            status = "ACTIVE",
+            autoRenewEnabled = existing?.autoRenewEnabled ?: false
+        )
+        try {
+            docRef.set(record.toCreateMap()).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path) { auth }
+            throw e
+        }
+    }
+
     // --- 3. Common Entrance QR Attendance ---
 
     fun observeAttendanceRecords(userId: String): Flow<List<AttendanceRecordDoc>> {
@@ -561,9 +662,9 @@ class MemberFirestoreRepository(
         val snap = runCatching { lbRef.get().await() }.getOrNull()
         if (snap != null && snap.exists()) {
             val existing = snap.toObject(LeaderboardStatDoc::class.java, ServerTimestampBehavior.ESTIMATE)
-            // Respect rule cap: at most +1 step per update if streak jumped cleanly
+            // Respect rule cap: at most +3 step per update (allows weekend Sunday holiday +1 bridge)
             val safeStreak = if (existing != null) {
-                currentStreakDays.coerceAtMost(existing.currentStreakDays.toInt() + 1)
+                currentStreakDays.coerceAtMost(existing.currentStreakDays.toInt() + 3)
             } else currentStreakDays
             val safeMonthly = if (existing != null) {
                 monthlyVisits.coerceAtMost(existing.monthlyVisits.toInt() + 1)
