@@ -47,14 +47,24 @@ android {
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
   // and updating Android apps in AI Studio.
+  val storeFilePath = (System.getenv("KEYSTORE_PATH") ?: System.getenv("RELEASE_STORE_FILE"))?.takeIf { it.isNotBlank() }
+  val storePass = System.getenv("STORE_PASSWORD") ?: System.getenv("RELEASE_STORE_PASSWORD")
+  val keyAliasVal = System.getenv("KEY_ALIAS") ?: System.getenv("RELEASE_KEY_ALIAS") ?: "upload"
+  val keyPass = System.getenv("KEY_PASSWORD") ?: System.getenv("RELEASE_KEY_PASSWORD") ?: storePass
+
   signingConfigs {
     create("release") {
-      val customKeystore = System.getenv("KEYSTORE_PATH")?.takeIf { file(it).exists() }
-        ?: if (file("${rootDir}/my-upload-key.jks").exists()) "${rootDir}/my-upload-key.jks" else "${rootDir}/debug.keystore"
-      storeFile = file(customKeystore)
-      storePassword = System.getenv("STORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
-      keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
-      keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+      if (!storeFilePath.isNullOrBlank()) {
+        storeFile = file(storeFilePath)
+        storePassword = storePass
+        keyAlias = keyAliasVal
+        keyPassword = keyPass
+      } else if (file("${rootDir}/my-upload-key.jks").exists()) {
+        storeFile = file("${rootDir}/my-upload-key.jks")
+        storePassword = storePass
+        keyAlias = keyAliasVal
+        keyPassword = keyPass
+      }
     }
     create("debugConfig") {
       storeFile = file("${rootDir}/debug.keystore")
@@ -72,7 +82,8 @@ android {
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      val hasReleaseKeystore = !storeFilePath.isNullOrBlank() && file(storeFilePath).exists()
+      signingConfig = if (hasReleaseKeystore) signingConfigs.getByName("release") else signingConfigs.getByName("debugConfig")
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

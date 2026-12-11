@@ -158,12 +158,15 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
           STORE_FILE="/tmp/release-keystore.jks"
+          RESOLVED_KEY_ALIAS="${RELEASE_KEY_ALIAS:-${KEY_ALIAS:-upload}}"
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
             RESOLVED_STORE_PASSWORD="${RELEASE_STORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
@@ -174,7 +177,7 @@ jobs:
             fi
             echo "Decoded release keystore to $STORE_FILE."
           else
-            echo "::warning::secrets.KEYSTORE_BASE64 is not set. Generating an ephemeral CI-only keystore at $STORE_FILE (alias: upload) so assembleRelease can complete. Configure KEYSTORE_BASE64 for in-app upgrades."
+            echo "::warning::secrets.KEYSTORE_BASE64 is not set. Generating an ephemeral CI-only keystore at $STORE_FILE (alias: $RESOLVED_KEY_ALIAS) so assembleRelease can complete. Configure KEYSTORE_BASE64 for in-app upgrades."
             rm -f "$STORE_FILE"
             RESOLVED_STORE_PASSWORD="ci-ephemeral-password"
             RESOLVED_KEY_PASSWORD="ci-ephemeral-password"
@@ -184,7 +187,7 @@ jobs:
               -keyalg RSA \
               -keysize 2048 \
               -validity 1 \
-              -alias upload \
+              -alias "$RESOLVED_KEY_ALIAS" \
               -storepass "$RESOLVED_STORE_PASSWORD" \
               -keypass "$RESOLVED_KEY_PASSWORD" \
               -dname "CN=GymChal CI, OU=Mobile, O=GymChal, L=San Francisco, S=CA, C=US"
@@ -193,10 +196,16 @@ jobs:
           {
             echo "KEYSTORE_PATH=$STORE_FILE"
             echo "STORE_PASSWORD=$RESOLVED_STORE_PASSWORD"
+            echo "KEY_ALIAS=$RESOLVED_KEY_ALIAS"
             echo "KEY_PASSWORD=$RESOLVED_KEY_PASSWORD"
           } >> "$GITHUB_ENV"
 
       - name: Build Release APK with Gradle
+        env:
+          KEYSTORE_PATH: ${{ env.KEYSTORE_PATH }}
+          STORE_PASSWORD: ${{ env.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || env.KEY_ALIAS || 'upload' }}
+          KEY_PASSWORD: ${{ env.KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
