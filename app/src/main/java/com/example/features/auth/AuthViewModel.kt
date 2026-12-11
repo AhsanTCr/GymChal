@@ -59,7 +59,7 @@ class AuthViewModel(
                         displayName = outcome.user.displayName.orEmpty(),
                         email = outcome.user.email.orEmpty()
                     )
-                    _loginState.update { it.copy(isSigningIn = false) }
+                    _loginState.update { it.copy(isSigningIn = false, infoMessage = null) }
                     onAuthenticated()
                 }
                 is GoogleSignInOutcome.Cancelled -> {
