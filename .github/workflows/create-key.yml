@@ -4,16 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       alias:
-        description: 'Key alias'
-        required: true
-        default: 'release-key'
+        description: "Key alias"
+        required: false
+        default: "gymchal_signing_key"
       store_password:
-        description: 'Keystore & key password'
-        required: true
+        description: "Keystore & key password"
+        required: false
+        default: "gymchalapp"
       dname:
-        description: 'Certificate DN (e.g. CN=App, OU=Dev, O=Org, L=Lahore, S=Punjab, C=PK)'
-        required: true
-        default: 'CN=Android, OU=Mobile, O=App, L=Lahore, S=Punjab, C=PK'
+        description: "Certificate DN"
+        required: false
+        default: "CN=GymChal, OU=Android, O=GymChalApp, L=Lahore, S=Punjab, C=PK"
 
 jobs:
   generate:
@@ -23,20 +24,24 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: "21"
 
       - name: Generate JKS Keystore and Base64
         run: |
           set -euo pipefail
+          ALIAS="${{ inputs.alias || 'gymchal_signing_key' }}"
+          PASS="${{ inputs.store_password || 'gymchalapp' }}"
+          DNAME="${{ inputs.dname || 'CN=GymChal, OU=Android, O=GymChalApp, L=Lahore, S=Punjab, C=PK' }}"
+
           keytool -genkeypair -v \
             -keystore release-key.jks \
             -keyalg RSA \
             -keysize 2048 \
             -validity 10000 \
-            -alias "${{ inputs.alias }}" \
-            -storepass "${{ inputs.store_password }}" \
-            -keypass "${{ inputs.store_password }}" \
-            -dname "${{ inputs.dname }}"
+            -alias "$ALIAS" \
+            -storepass "$PASS" \
+            -keypass "$PASS" \
+            -dname "$DNAME"
 
           base64 -w 0 release-key.jks > keystore_base64.txt
           echo "=== BASE64 START ==="
