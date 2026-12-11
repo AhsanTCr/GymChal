@@ -141,7 +141,7 @@ private fun AdminDashboardShell(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GYMIMPULSE ADMIN",
+                                text = "GYMCHAL ADMIN",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = semantic.accentVolt
                             )

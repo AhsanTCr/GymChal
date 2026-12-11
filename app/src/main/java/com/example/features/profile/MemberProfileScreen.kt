@@ -333,7 +333,7 @@ fun MemberProfileScreen(
                                     IconButton(
                                         onClick = {
                                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                            clipboard?.setPrimaryClip(ClipData.newPlainText("Gymimpulse Referral", state.referralCode))
+                                            clipboard?.setPrimaryClip(ClipData.newPlainText("GymChal Referral", state.referralCode))
                                             copiedReferral = true
                                         },
                                         modifier = Modifier.testTag("profile_copy_referral_button")
@@ -533,11 +533,26 @@ fun MemberProfileScreen(
                             }
                         )
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        val updateRowSubtitle = when (state.updateInfo.availabilityState) {
+                            com.example.models.UpdateAvailabilityState.UPDATE_AVAILABLE ->
+                                "New v${state.updateInfo.latestVersion} available (installed v${state.updateInfo.installedVersion})"
+                            com.example.models.UpdateAvailabilityState.READY_TO_INSTALL ->
+                                "v${state.updateInfo.latestVersion} verified & ready to install"
+                            com.example.models.UpdateAvailabilityState.CHECKING ->
+                                "Checking GitHub releases..."
+                            com.example.models.UpdateAvailabilityState.UP_TO_DATE ->
+                                "Installed v${state.updateInfo.installedVersion} • Latest v${state.updateInfo.latestVersion}"
+                        }
+                        val updateRowAccent = when (state.updateInfo.availabilityState) {
+                            com.example.models.UpdateAvailabilityState.UPDATE_AVAILABLE,
+                            com.example.models.UpdateAvailabilityState.READY_TO_INSTALL -> semantic.warningAmber
+                            else -> semantic.activeGreen
+                        }
                         ProfileActionRow(
                             icon = Icons.Rounded.SystemUpdate,
                             title = "App Updates",
-                            subtitle = "Installed v${state.updateInfo.installedVersion} • Latest v${state.updateInfo.latestVersion}",
-                            accentColor = semantic.activeGreen,
+                            subtitle = updateRowSubtitle,
+                            accentColor = updateRowAccent,
                             testTag = "profile_app_updates_row",
                             onClick = onNavigateToAppUpdates
                         )
@@ -545,7 +560,7 @@ fun MemberProfileScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             ProfileActionRow(
                                 icon = Icons.Rounded.AdminPanelSettings,
-                                title = "Gymimpulse Admin Console",
+                                title = "GymChal Admin Console",
                                 subtitle = "Authorized staff & club operations",
                                 accentColor = semantic.warningAmber,
                                 testTag = "profile_admin_preview_row",

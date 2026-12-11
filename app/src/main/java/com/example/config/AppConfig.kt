@@ -5,15 +5,18 @@ package com.example.config
  * Manages role authorization, entrance QR window settings, and gym defaults.
  */
 object AppConfig {
-    const val APP_NAME = "Gymimpulse"
-    const val GYM_NAME = "Gymimpulse Performance Club"
+    const val APP_NAME = "GymChal"
+    const val GYM_NAME = "GymChal Performance Club"
     const val GYM_LOCATION = "Downtown Athletic District"
+    const val GITHUB_RELEASES_REPO = "AhsanTCr/GymChal"
     val INSTALLED_VERSION: String
         get() = com.example.BuildConfig.VERSION_NAME
     val INSTALLED_BUILD_NUMBER: Int
         get() = com.example.BuildConfig.VERSION_CODE
     val DEFAULT_GITHUB_REPO: String
         get() = com.example.BuildConfig.GITHUB_REPO
+            .takeIf { it.isNotBlank() && !it.contains("gymimpulse", ignoreCase = true) }
+            ?: GITHUB_RELEASES_REPO
 
     // Single physical entrance QR code identifier displayed at the gym reception
     const val COMMON_ENTRANCE_QR_CODE = "APEXPULSE-MAIN-ENTRANCE-QR-001"
@@ -31,7 +34,7 @@ object AppConfig {
     const val DEFAULT_CONSISTENCY_WEEKS_BADGE = 4
 
     // Default plan metadata for starter membership cycles
-    const val DEFAULT_PLAN_NAME = "Gymimpulse All-Access Pro"
+    const val DEFAULT_PLAN_NAME = "GymChal All-Access Pro"
     const val DEFAULT_MONTHLY_FEE_USD = 69.0
 
     // SHA-256 digest of the Gym Admin unlock passcode
@@ -41,4 +44,9 @@ object AppConfig {
     // Feature flags
     const val ENABLE_PHASE_2_CLOUD_SYNC = true
     const val ENABLE_PHASE_3_ADMIN_PORTAL = true
+
+    // Temporarily pauses the Google Sign-In / account gate so internal app screens
+    // can be inspected directly. Set to false to re-enable strict Google Sign-In gating.
+    const val PAUSE_ACCOUNT_GATE = true
+    const val PREVIEW_GUEST_UID = "preview_member"
 }

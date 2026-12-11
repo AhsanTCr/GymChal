@@ -55,6 +55,7 @@ import com.example.ui.theme.LocalGymSemanticColors
 fun LoginScreen(
     viewModel: AuthViewModel,
     onNavigateToRegister: () -> Unit,
+    onContinueWithoutSignIn: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.loginState.collectAsStateWithLifecycle()
@@ -266,7 +267,7 @@ fun LoginScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "New to Gymimpulse? ",
+                    text = "New to GymChal? ",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -288,6 +289,22 @@ fun LoginScreen(
                 testTag = "login_create_account_button",
                 onClick = onNavigateToRegister
             )
+
+            if (onContinueWithoutSignIn != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = onContinueWithoutSignIn,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("continue_without_signin_button")
+                ) {
+                    Text(
+                        text = "Continue to App (Account Paused)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
     }
 
@@ -297,7 +314,7 @@ fun LoginScreen(
             title = { Text("Account Access & Recovery") },
             text = {
                 Text(
-                    text = "Gymimpulse uses Google Sign-In so you never have to manage a separate gym password. If you cannot access your Google account, recover it via accounts.google.com and sign back in with one tap."
+                    text = "GymChal uses Google Sign-In so you never have to manage a separate gym password. If you cannot access your Google account, recover it via accounts.google.com and sign back in with one tap."
                 )
             },
             confirmButton = {

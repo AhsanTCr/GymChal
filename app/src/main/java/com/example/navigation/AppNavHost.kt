@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import com.example.config.AppConfig
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import com.example.features.splash.SplashScreen
 import com.example.services.GymAuthManager
 import com.example.ui.components.ApexPulseLogo
 import com.example.ui.theme.AppThemeMode
+import com.example.updater.AppUpdateManager
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
@@ -91,14 +93,16 @@ fun ApexPulseAppNavHost(
     val adminRepository = remember(appContext) { AdminFirestoreRepository(appContext) }
 
     var splashFinished by remember { mutableStateOf(false) }
+    var pauseAccountGate by remember { mutableStateOf(AppConfig.PAUSE_ACCOUNT_GATE) }
     val initialUser = remember(appContext) { safeFirebaseAuth(appContext)?.currentUser }
     val firebaseUser by remember(appContext) {
         GymAuthManager.authStateFlow(context = appContext)
     }.collectAsStateWithLifecycle(initialValue = initialUser)
 
-    // Attempt Credential Manager silent auto-sign-in once during app startup
+    // Attempt Credential Manager silent auto-sign-in and check GitHub Releases for updates on app launch
     LaunchedEffect(appContext) {
-        if (safeFirebaseAuth(appContext)?.currentUser == null) {
+        AppUpdateManager.checkForUpdatesOnLaunch(appContext)
+        if (!AppConfig.PAUSE_ACCOUNT_GATE && safeFirebaseAuth(appContext)?.currentUser == null) {
             GymAuthManager.attemptSilentSignIn(context)
         }
     }
@@ -117,6 +121,22 @@ fun ApexPulseAppNavHost(
         }
     )
 
+    if (firebaseUser == null && pauseAccountGate) {
+        AuthenticatedMemberNavShell(
+            uid = AppConfig.PREVIEW_GUEST_UID,
+            userEmail = "member@gymchal.fit",
+            isBackendAdminAuthorized = false,
+            repository = repository,
+            adminRepository = adminRepository,
+            authViewModel = authViewModel,
+            onPreviewSignOut = { pauseAccountGate = false },
+            currentThemeMode = currentThemeMode,
+            onChangeThemeMode = onChangeThemeMode,
+            modifier = modifier
+        )
+        return
+    }
+
     if (firebaseUser == null) {
         // Unauthenticated Root: strictly no authenticated ViewModels or Firestore listeners exist here
         val authNavController = rememberNavController()
@@ -132,7 +152,10 @@ fun ApexPulseAppNavHost(
                     viewModel = authViewModel,
                     onNavigateToRegister = {
                         authNavController.navigate(AppRoutes.ROUTE_REGISTER)
-                    }
+                    },
+                    onContinueWithoutSignIn = if (AppConfig.PAUSE_ACCOUNT_GATE) {
+                        { pauseAccountGate = true }
+                    } else null
                 )
             }
             composable(AppRoutes.ROUTE_REGISTER) {
@@ -186,7 +209,7 @@ fun ApexPulseAppNavHost(
                         ApexPulseLogo(size = 56.dp)
                         CircularProgressIndicator()
                         Text(
-                            text = "Signing into Gymimpulse...",
+                            text = "Signing into GymChal...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -289,6 +312,7 @@ private fun AuthenticatedMemberNavShell(
     repository: MemberFirestoreRepository,
     adminRepository: AdminFirestoreRepository,
     authViewModel: AuthViewModel,
+    onPreviewSignOut: (() -> Unit)? = null,
     currentThemeMode: AppThemeMode,
     onChangeThemeMode: (AppThemeMode) -> Unit,
     modifier: Modifier = Modifier
@@ -298,6 +322,7 @@ private fun AuthenticatedMemberNavShell(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val showBottomBar = currentRoute in AppRoutes.bottomBarRoutes
+    val appUpdateState by AppUpdateManager.state.collectAsStateWithLifecycle()
 
     // Authenticated ViewModels strictly scoped to the verified Google user UID
     val homeViewModel: HomeDashboardViewModel = viewModel(
@@ -376,7 +401,10 @@ private fun AuthenticatedMemberNavShell(
                     onNavigateToGoals = { navigateToMemberTab(AppRoutes.ROUTE_DAILY_GOALS) },
                     onNavigateToLeaderboard = { navigateToMemberTab(AppRoutes.ROUTE_LEADERBOARD) },
                     onNavigateToAnnouncements = { navController.navigate(AppRoutes.ROUTE_ANNOUNCEMENTS) },
-                    onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) }
+                    onNavigateToProfile = { navigateToMemberTab(AppRoutes.ROUTE_MEMBER_PROFILE) },
+                    updateState = appUpdateState,
+                    onNavigateToAppUpdates = { navController.navigate(AppRoutes.ROUTE_APP_UPDATES) },
+                    onDismissUpdateBanner = { AppUpdateManager.dismissHomeBanner() }
                 )
             }
 
@@ -402,7 +430,13 @@ private fun AuthenticatedMemberNavShell(
                     onNavigateToAppUpdates = { navController.navigate(AppRoutes.ROUTE_APP_UPDATES) },
                     isAdminAuthorized = isBackendAdminAuthorized,
                     onNavigateToAdminPreview = { navController.navigate(AppRoutes.ROUTE_ADMIN_PORTAL) },
-                    onLogout = { authViewModel.signOut(context) }
+                    onLogout = {
+                        if (onPreviewSignOut != null) {
+                            onPreviewSignOut()
+                        } else {
+                            authViewModel.signOut(context)
+                        }
+                    }
                 )
             }
 
@@ -445,7 +479,13 @@ private fun AuthenticatedMemberNavShell(
                                 }
                             }
                         },
-                        onLogout = { authViewModel.signOut(context) }
+                        onLogout = {
+                            if (onPreviewSignOut != null) {
+                                onPreviewSignOut()
+                            } else {
+                                authViewModel.signOut(context)
+                            }
+                        }
                     )
                 } else {
                     AdminPasscodeGate(
@@ -461,7 +501,13 @@ private fun AuthenticatedMemberNavShell(
                                 }
                             }
                         },
-                        onLogout = { authViewModel.signOut(context) }
+                        onLogout = {
+                            if (onPreviewSignOut != null) {
+                                onPreviewSignOut()
+                            } else {
+                                authViewModel.signOut(context)
+                            }
+                        }
                     )
                 }
             }

@@ -12,11 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -57,9 +55,9 @@ fun SheildlenzBackdrop(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        Color(0xFFDCEBFF),
-                        Color(0xFFCDE2FF),
-                        Color(0xFFE8F2FF)
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.background
                     )
                 )
             )
@@ -78,9 +76,9 @@ fun CyberTopBar(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = Color(0xFFCDE2FF).copy(alpha = 0.9f),
-        tonalElevation = 4.dp,
-        border = BorderStroke(1.dp, Color(0xFFB4D2FF))
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -99,7 +97,7 @@ fun CyberTopBar(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
-                        tint = Color(0xFF1A3673)
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -108,7 +106,7 @@ fun CyberTopBar(
                 Text(
                     text = title.uppercase(),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1A3673),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -116,7 +114,7 @@ fun CyberTopBar(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF3E5894),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -134,8 +132,8 @@ fun CyberTopBar(
 fun CyberCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    backgroundColor: Color = Color(0xFFE8F2FF),
-    borderColor: Color = Color(0xFFB4D2FF),
+    backgroundColor: Color = MaterialTheme.colorScheme.surface,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
     shape: RoundedCornerShape = RoundedCornerShape(20.dp),
     content: @Composable () -> Unit
 ) {
@@ -145,7 +143,7 @@ fun CyberCard(
             shape = shape,
             color = backgroundColor,
             border = BorderStroke(1.dp, borderColor),
-            tonalElevation = 2.dp,
+            tonalElevation = 1.dp,
             onClick = onClick
         ) {
             content()
@@ -156,7 +154,7 @@ fun CyberCard(
             shape = shape,
             color = backgroundColor,
             border = BorderStroke(1.dp, borderColor),
-            tonalElevation = 2.dp
+            tonalElevation = 1.dp
         ) {
             content()
         }
@@ -167,7 +165,7 @@ fun CyberCard(
 fun LuxurySectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = Color(0xFF2563EB),
+    accentColor: Color = MaterialTheme.colorScheme.primary,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
 ) {
@@ -191,14 +189,14 @@ fun LuxurySectionHeader(
             Text(
                 text = title.uppercase(),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF1A3673)
+                color = MaterialTheme.colorScheme.onBackground
             )
         }
         if (actionLabel != null && onActionClick != null) {
             Text(
                 text = actionLabel,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF2563EB),
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onActionClick)
@@ -211,20 +209,22 @@ fun LuxurySectionHeader(
 @Composable
 fun StatusPill(
     text: String,
-    backgroundColor: Color = Color(0xFFDCFCE7),
-    textColor: Color = Color(0xFF22C55E),
+    backgroundColor: Color = LocalGymSemanticColors.current.activeGreenContainer,
+    textColor: Color = LocalGymSemanticColors.current.activeGreen,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = backgroundColor,
-        border = BorderStroke(1.dp, textColor.copy(alpha = 0.3f))
+        border = BorderStroke(1.dp, textColor.copy(alpha = 0.35f))
     ) {
         Text(
             text = text.uppercase(),
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
             color = textColor,
+            maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
         )
     }
@@ -236,7 +236,6 @@ fun ApexPulseLogo(
     size: Dp = 56.dp,
     showText: Boolean = true
 ) {
-    val semantic = LocalGymSemanticColors.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -245,8 +244,8 @@ fun ApexPulseLogo(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(16.dp))
-                .border(1.5.dp, Color(0xFF2563EB).copy(alpha = 0.7f), RoundedCornerShape(16.dp)),
+                .clip(RoundedCornerShape(14.dp))
+                .border(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Image(
@@ -259,14 +258,14 @@ fun ApexPulseLogo(
         if (showText) {
             Column {
                 Text(
-                    text = "GYMIMPULSE",
+                    text = "GYMCHAL",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1A3673)
+                    color = MaterialTheme.colorScheme.onBackground
                 )
                 Text(
                     text = "PERFORMANCE CLUB",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF2563EB)
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -310,10 +309,11 @@ fun RoleBadge(
     role: UserRole,
     modifier: Modifier = Modifier
 ) {
+    val semantic = LocalGymSemanticColors.current
     val (bgColor, textColor) = if (role == UserRole.ADMIN) {
-        Pair(Color(0xFFFEF3C7), Color(0xFFE59712))
+        semantic.warningAmberContainer to semantic.warningAmber
     } else {
-        Pair(Color(0xFFE0F2FE), Color(0xFF2563EB))
+        MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
     }
     Surface(
         modifier = modifier,
@@ -335,7 +335,9 @@ fun RoleBadge(
             Text(
                 text = role.displayName.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -384,14 +386,14 @@ fun QuickAccessCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF1A3673),
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF3E5894),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

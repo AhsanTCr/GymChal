@@ -238,24 +238,52 @@ class GymArchitectureTest {
     }
 
     @Test
-    fun `github release checker parses latest APK asset and compares versions`() {
+    fun `github release checker parses latest GymChal APK asset digest and compares actual versions`() {
+        val sampleDigest = "a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef0"
         val sampleJson = """
             {
-              "tag_name": "v1.2.0",
+              "tag_name": "+v1.2.0+0.67",
+              "name": "GymChal v1.2.0",
               "published_at": "2026-11-16T10:30:00Z",
-              "html_url": "https://github.com/gymimpulse/app/releases/tag/v1.2.0",
+              "html_url": "https://github.com/AhsanTCr/GymChal/releases/tag/%2Bv1.2.0%2B0.67",
               "body": "- Added Admin Portal\n- Improved QR Speed",
               "assets": [
-                { "browser_download_url": "https://github.com/gymimpulse/app/releases/download/v1.2.0/Gymimpulse-v1.2.0.apk" }
+                {
+                  "name": "app-debug.apk",
+                  "size": 12000000,
+                  "browser_download_url": "https://github.com/AhsanTCr/GymChal/releases/download/tag/app-debug.apk"
+                },
+                {
+                  "name": "GymChal-v1.2.0-release.apk",
+                  "size": 18500000,
+                  "digest": "sha256:$sampleDigest",
+                  "browser_download_url": "https://github.com/AhsanTCr/GymChal/releases/download/tag/GymChal-v1.2.0-release.apk"
+                }
               ]
             }
         """.trimIndent()
         val parsed = GitHubReleaseChecker.parseReleaseJson(sampleJson)!!
         assertEquals("1.2.0", parsed.version)
         assertEquals("2026-11-16", parsed.releaseDate)
-        assertTrue(parsed.downloadUrl!!.endsWith(".apk"))
+        assertEquals("GymChal-v1.2.0-release.apk", parsed.apkAssetName)
+        assertEquals(18500000L, parsed.apkSizeBytes)
+        assertEquals(sampleDigest, parsed.sha256Digest)
+        assertTrue(parsed.downloadUrl!!.endsWith("GymChal-v1.2.0-release.apk"))
         assertEquals(2, parsed.highlights.size)
-        assertTrue(GitHubReleaseChecker.isNewerVersion("1.2.0", "1.0.0"))
-        assertFalse(GitHubReleaseChecker.isNewerVersion("1.0.0", "1.2.0"))
+        assertTrue(GitHubReleaseChecker.isNewerVersion(parsed.version, "1.0.0"))
+        assertFalse(GitHubReleaseChecker.isNewerVersion("1.0.0", parsed.version))
+    }
+
+    @Test
+    fun `github release checker extracts actual versions when tags contain random plus 0_55 to 0_85 push noise`() {
+        assertEquals("1.0.12", GitHubReleaseChecker.extractActualVersion("+v1.0.12+0.67"))
+        assertEquals("1.0.11", GitHubReleaseChecker.extractActualVersion("p+1.0.11+.74"))
+        assertEquals("1.0.12", GitHubReleaseChecker.extractActualVersion("a+0.68+1.0.12"))
+        assertEquals("1.0.12", GitHubReleaseChecker.extractActualVersion("+0.68-1.0.12"))
+        assertEquals("2.1", GitHubReleaseChecker.extractActualVersion("+v2.1+0.81"))
+
+        assertTrue(GitHubReleaseChecker.isNewerVersion("+v1.0.12+0.67", "1.0.11"))
+        assertFalse(GitHubReleaseChecker.isNewerVersion("+v1.0.11+0.85", "1.0.11"))
+        assertFalse(GitHubReleaseChecker.isNewerVersion("+v1.0.10+0.79", "1.0.11"))
     }
 }

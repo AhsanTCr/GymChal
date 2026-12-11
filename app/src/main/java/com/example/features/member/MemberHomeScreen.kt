@@ -1,6 +1,7 @@
 package com.example.features.member
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,58 +15,62 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CardMembership
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FitnessCenter
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.models.TodayAttendanceState
-import com.example.ui.components.CircularGoalRing
+import com.example.ui.components.ApexPulseLogo
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MemberAvatar
 import com.example.ui.components.MembershipStatusBadge
-import com.example.ui.components.QuickAccessCard
-import com.example.ui.components.RoleBadge
-import com.example.ui.components.SectionHeader
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.IconButton
 import com.example.ui.theme.LocalGymSemanticColors
-import com.example.utils.ImageCompressionUtils
+import com.example.updater.AppUpdateManagerState
+import com.example.updater.AppUpdateStage
 
 @Composable
 fun MemberHomeScreen(
@@ -76,6 +81,9 @@ fun MemberHomeScreen(
     onNavigateToLeaderboard: () -> Unit,
     onNavigateToAnnouncements: () -> Unit,
     onNavigateToProfile: () -> Unit,
+    updateState: AppUpdateManagerState? = null,
+    onNavigateToAppUpdates: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -123,53 +131,48 @@ fun MemberHomeScreen(
         return
     }
 
-    Box(
+    val checkedIn = state.todayAttendance == TodayAttendanceState.CHECKED_IN
+    val isDark = semantic.isDark
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentAlignment = Alignment.TopCenter
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+        // 1. Clean Top App Bar (Matching Reference Header Architecture)
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface
         ) {
-            // 1. Personalized Greeting + Avatar + Announcements Bell
-            item {
+            Column {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Surface(
-                            shape = CircleShape,
-                            onClick = onNavigateToProfile,
-                            modifier = Modifier.testTag("home_avatar_button")
-                        ) {
-                            MemberAvatar(
-                                fullName = member.fullName,
-                                avatarUri = member.avatarUri,
-                                size = 50.dp,
-                                borderColor = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Column {
+                        ApexPulseLogo(
+                            size = 40.dp,
+                            showText = false
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.greeting.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = semantic.accentVolt
+                                text = "GYMCHAL • ${state.greeting.uppercase()}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = member.fullName,
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
+                                text = "Home",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -180,14 +183,13 @@ fun MemberHomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        RoleBadge(role = member.role)
                         Surface(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .size(44.dp)
+                                .size(40.dp)
                                 .testTag("home_announcements_bell"),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             onClick = onNavigateToAnnouncements
                         ) {
@@ -195,149 +197,115 @@ fun MemberHomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Notifications,
                                     contentDescription = stringResource(R.string.cd_notifications),
-                                    tint = MaterialTheme.colorScheme.onSurface
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
+
+                        Surface(
+                            shape = CircleShape,
+                            onClick = onNavigateToProfile,
+                            modifier = Modifier.testTag("home_avatar_button")
+                        ) {
+                            MemberAvatar(
+                                fullName = member.fullName,
+                                avatarUri = member.avatarUri,
+                                size = 40.dp,
+                                borderColor = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 }
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                )
             }
+        }
 
-            // Live Club Broadcast Alert (synced from Admin Engagement)
-            state.latestBroadcast?.let { broadcast ->
-                item {
-                    val accent = if (broadcast.isUrgent) semantic.alertCoral else semantic.infoCyan
-                    val container = if (broadcast.isUrgent) semantic.alertCoralContainer else semantic.infoCyanContainer
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_club_broadcast_card"),
-                        shape = MaterialTheme.shapes.large,
-                        color = container,
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+        // Scrollable Dashboard Body
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 680.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                val showUpdateBanner = updateState != null &&
+                    !updateState.bannerDismissed &&
+                    updateState.hasNewerRelease &&
+                    updateState.stage in setOf(
+                        AppUpdateStage.UPDATE_AVAILABLE,
+                        AppUpdateStage.DOWNLOADING,
+                        AppUpdateStage.VERIFYING,
+                        AppUpdateStage.PERMISSION_REQUIRED,
+                        AppUpdateStage.READY_TO_INSTALL,
+                        AppUpdateStage.PENDING_USER_CONFIRMATION
+                    )
+                if (showUpdateBanner && updateState != null) {
+                    item {
+                        val relVersion = updateState.release?.version.orEmpty()
+                        val bannerSubtitle = when (updateState.stage) {
+                            AppUpdateStage.DOWNLOADING ->
+                                "Downloading v$relVersion (${(updateState.progressFraction * 100).toInt()}%)..."
+                            AppUpdateStage.READY_TO_INSTALL,
+                            AppUpdateStage.PENDING_USER_CONFIRMATION ->
+                                "v$relVersion verified & ready to install"
+                            AppUpdateStage.PERMISSION_REQUIRED ->
+                                "Grant install permission to finish updating to v$relVersion"
+                            else ->
+                                "GymChal v$relVersion is available • Tap to update in-app"
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_app_update_banner"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = semantic.infoCyanContainer,
+                            border = BorderStroke(1.dp, semantic.infoCyan.copy(alpha = 0.55f)),
+                            onClick = onNavigateToAppUpdates
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = "Club Broadcast",
-                                tint = accent,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = "GymChal Update",
+                                    tint = semantic.infoCyan,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = if (broadcast.isUrgent) "URGENT CLUB ALERT" else "CLUB NOTICE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = accent
+                                        text = "APP UPDATE AVAILABLE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = semantic.infoCyan
                                     )
                                     Text(
-                                        text = "• ${broadcast.type.replace("_", " ")}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = bannerSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = broadcast.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = broadcast.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Hero Membership Card (Status, Expiry Date, Cycle Progress)
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_membership_card"),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    onClick = onNavigateToMembership
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                                        MaterialTheme.colorScheme.surface
-                                    )
-                                )
-                            )
-                            .padding(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = membership.planName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "ID ${member.memberCode} • Cycle ${membership.currentCycle.cycleLabel}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                MembershipStatusBadge(status = membership.status)
-                            }
-
-                            val cycleProgress = (1f - (membership.currentCycle.daysRemaining.toFloat() /
-                                membership.currentCycle.totalDaysInCycle.coerceAtLeast(1))).coerceIn(0.05f, 1f)
-                            LinearProgressIndicator(
-                                progress = { cycleProgress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(CircleShape),
-                                color = MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "Expires ${membership.nextRenewalDate} (${membership.currentCycle.daysRemaining} days left)",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = "Manage",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                IconButton(
+                                    onClick = onDismissUpdateBanner,
+                                    modifier = Modifier.testTag("home_dismiss_update_banner")
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.ChevronRight,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss update banner",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -345,475 +313,605 @@ fun MemberHomeScreen(
                         }
                     }
                 }
-            }
 
-            // 3. Attendance Streak + Today's Attendance Status Row
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("home_streak_card"),
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        onClick = onNavigateToLeaderboard
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                // Live Urgent Club Broadcast (when pushed by Admin)
+                state.latestBroadcast?.let { broadcast ->
+                    item {
+                        val accent = if (broadcast.isUrgent) semantic.alertCoral else semantic.infoCyan
+                        val container = if (broadcast.isUrgent) semantic.alertCoralContainer else semantic.infoCyanContainer
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_club_broadcast_card"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = container,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f))
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.LocalFireDepartment,
-                                    contentDescription = null,
-                                    tint = semantic.warningAmber,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = "Club Broadcast",
+                                    tint = accent,
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Text(
-                                    text = "Streak",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = "${member.stats.currentStreakDays} Days",
-                                style = MaterialTheme.typography.headlineLarge,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Best: ${member.stats.longestStreakDays} days",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    val checkedIn = state.todayAttendance == TodayAttendanceState.CHECKED_IN
-                    Surface(
-                        modifier = Modifier
-                            .weight(1.15f)
-                            .testTag("home_today_attendance_card"),
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (checkedIn) semantic.activeGreenContainer else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (checkedIn) semantic.activeGreen.copy(alpha = 0.5f)
-                            else MaterialTheme.colorScheme.outlineVariant
-                        ),
-                        onClick = onNavigateToQrAttendance
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.Schedule,
-                                    contentDescription = null,
-                                    tint = if (checkedIn) semantic.activeGreen else semantic.infoCyan,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Today's Visit",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Text(
-                                text = if (checkedIn) "Checked In" else "Scan Entrance QR",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (checkedIn) "Verified at Main Entrance" else "Tap to scan gym entrance code",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (checkedIn) semantic.activeGreen else MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Daily Healthy Food & Protein Progress
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_nutrition_progress_card"),
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    onClick = onNavigateToGoals
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        val proteinProgress = state.proteinLoggedGrams.toFloat() /
-                            state.proteinGoalGrams.coerceAtLeast(1)
-                        CircularGoalRing(
-                            progress = proteinProgress,
-                            centerTitle = "${state.proteinLoggedGrams}g",
-                            centerSubtitle = "of ${state.proteinGoalGrams}g",
-                            ringColor = semantic.infoCyan,
-                            size = 86.dp,
-                            strokeWidth = 8.dp
-                        )
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Daily Nutrition & Protein",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "${state.foodsLoggedCount} of ${state.totalFoodsCount} healthy foods logged today",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = semantic.infoCyanContainer
-                            ) {
-                                Text(
-                                    text = "Log Remaining Foods →",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = semantic.infoCyan,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Leaderboard Position Banner
-            item {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_leaderboard_position_card"),
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    onClick = onNavigateToLeaderboard
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(semantic.warningAmberContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.EmojiEvents,
-                                    contentDescription = "Leaderboard Rank",
-                                    tint = semantic.warningAmber
-                                )
-                            }
-                            Column {
-                                val rankText = if (member.stats.leaderboardRank > 0) {
-                                    "Leaderboard Rank #${member.stats.leaderboardRank}"
-                                } else {
-                                    "Club Leaderboard"
-                                }
-                                val subText = if (member.stats.leaderboardRank > 0) {
-                                    "Ranked #${member.stats.leaderboardRank} of ${member.stats.totalGymMembers} active members"
-                                } else {
-                                    "Scan entrance QR or log meals to earn a rank"
-                                }
-                                Text(
-                                    text = rankText,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = subText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = "View leaderboards",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            // 6. Latest Gym Announcement Card
-            item {
-                SectionHeader(
-                    title = "Latest Gym Announcement",
-                    actionLabel = "All Updates",
-                    onActionClick = onNavigateToAnnouncements
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                val ann = state.latestAnnouncement
-                if (ann == null) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_latest_announcement_card"),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        onClick = onNavigateToAnnouncements
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Campaign,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "No Club Announcements Yet",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Events, challenges, and gym notices will appear here live.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_latest_announcement_card"),
-                        shape = MaterialTheme.shapes.large,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        onClick = onNavigateToAnnouncements
-                    ) {
-                        Column {
-                            val decodedBanner = remember(ann.bannerImageData) {
-                                ann.bannerImageData?.let { ImageCompressionUtils.decodeBase64DataUri(it)?.asImageBitmap() }
-                            }
-                            when {
-                                decodedBanner != null -> {
-                                    Image(
-                                        bitmap = decodedBanner,
-                                        contentDescription = stringResource(R.string.cd_announcement_image),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(132.dp)
-                                    )
-                                }
-                                ann.bannerDrawableRes != null -> {
-                                    Image(
-                                        painter = painterResource(id = ann.bannerDrawableRes),
-                                        contentDescription = stringResource(R.string.cd_announcement_image),
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(132.dp)
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    if (ann.isImportant) {
-                                        Surface(
-                                            shape = RoundedCornerShape(50),
-                                            color = semantic.alertCoralContainer
-                                        ) {
-                                            Text(
-                                                text = "IMPORTANT",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = semantic.alertCoral,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                            )
-                                        }
-                                    }
                                     Text(
-                                        text = ann.dateLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = if (broadcast.isUrgent) "URGENT CLUB ALERT" else "CLUB NOTICE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = accent
+                                    )
+                                    Text(
+                                        text = broadcast.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = broadcast.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                Text(
-                                    text = ann.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = ann.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
                 }
-            }
 
-            // Promotional Offer Banner (synced live from Admin Offers)
-            state.activeOffer?.let { offer ->
+                // 2. Athletic Gym Hero Card (Workout Dial Emblem + Live Club Stats + Entrance QR CTA)
                 item {
+                    val heroGradient = if (isDark) {
+                        listOf(Color(0xFF13203B), Color(0xFF172C4D))
+                    } else {
+                        listOf(Color(0xFFEAF2FF), Color(0xFFDCEBFF))
+                    }
+                    val heroBorder = if (isDark) Color(0xFF28416E) else Color(0xFFBED4FF)
+                    val proteinRatio = (state.proteinLoggedGrams.toFloat() /
+                        state.proteinGoalGrams.coerceAtLeast(1)).coerceIn(0f, 1f)
+
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_promotional_offer_card"),
-                        shape = MaterialTheme.shapes.large,
-                        color = semantic.warningAmberContainer,
-                        border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.55f)),
-                        onClick = onNavigateToMembership
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(26.dp),
+                        border = BorderStroke(1.dp, heroBorder)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(heroGradient))
+                                .padding(horizontal = 18.dp, vertical = 18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(semantic.warningAmber.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
+                            // Top status strip inside hero (Session tag + Non-wrapping Membership Status Badge)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocalOffer,
-                                    contentDescription = "Special Club Offer",
-                                    tint = semantic.warningAmber
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.78f else 0.90f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = semantic.warningAmber,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = if (checkedIn) "SESSION ACTIVE" else "${member.stats.currentStreakDays}D STREAK",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+
+                                MembershipStatusBadge(status = membership.status)
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Original Gym Chronometer / Olympic Plate Dial Emblem
+                            GymHeroDialEmblem(
+                                checkedIn = checkedIn,
+                                readinessProgress = if (checkedIn) 1f else proteinRatio.coerceAtLeast(0.12f),
+                                isDark = isDark
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            Text(
+                                text = if (checkedIn) "Floor Access Active" else "Ready to Train",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = if (checkedIn) {
+                                    "Checked in at Main Entrance • Have a strong lift"
+                                } else {
+                                    "${membership.planName} • ${membership.currentCycle.daysRemaining} days left in cycle"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.height(14.dp))
+
+                            // Compact 3-Stat Athletic Summary Bar
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.65f else 0.85f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                            ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    HeroStatCell(
+                                        label = "Streak",
+                                        value = "${member.stats.currentStreakDays}d",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 1.dp, height = 24.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant)
+                                    )
+                                    HeroStatCell(
+                                        label = "Workouts",
+                                        value = "${member.stats.totalWorkouts}",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 1.dp, height = 24.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant)
+                                    )
+                                    HeroStatCell(
+                                        label = "Protein",
+                                        value = "${state.proteinLoggedGrams}g",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            // Athletic Gym Check-In Pill Button
+                            val ctaColors = if (checkedIn) {
+                                listOf(Color(0xFF16A34A), Color(0xFF0D9488))
+                            } else {
+                                listOf(Color(0xFF2563EB), Color(0xFF0EA5E9))
+                            }
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(60.dp)
+                                    .testTag("home_today_attendance_card"),
+                                shape = CircleShape,
+                                shadowElevation = 4.dp,
+                                onClick = onNavigateToQrAttendance
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Brush.horizontalGradient(ctaColors))
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.22f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (checkedIn) Icons.Rounded.CheckCircle else Icons.Rounded.QrCodeScanner,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = if (checkedIn) "ENTRANCE VERIFIED" else "CHECK IN AT ENTRANCE",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Text(
+                                            text = if (checkedIn) "Tap to view check-in pass" else "Scan door QR to log workout",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Combined Unified Feature Cards (All 4 core features combined cleanly, zero duplication)
+                item {
+                    val blueBorder = if (isDark) Color(0xFF28467A) else Color(0xFFBDD5FF)
+                    val blueBtnBg = if (isDark) Color(0xFF1D3561) else Color(0xFFE7F0FF)
+                    HomeUnifiedActionCard(
+                        title = "Daily Nutrition & Protein",
+                        subtitle = "${state.proteinLoggedGrams}g / ${state.proteinGoalGrams}g protein • ${state.foodsLoggedCount} of ${state.totalFoodsCount} foods today",
+                        icon = Icons.Rounded.Restaurant,
+                        iconGradient = listOf(Color(0xFF0EA5E9), Color(0xFF2563EB)),
+                        borderColor = blueBorder,
+                        arrowBgColor = blueBtnBg,
+                        arrowTint = MaterialTheme.colorScheme.primary,
+                        testTag = "home_nutrition_progress_card",
+                        onClick = onNavigateToGoals
+                    )
+                }
+
+                item {
+                    val mintBorder = if (isDark) Color(0xFF1E4F40) else Color(0xFFA7E9C8)
+                    val mintBtnBg = if (isDark) Color(0xFF133A2E) else Color(0xFFDCFCE7)
+                    HomeUnifiedActionCard(
+                        title = "My Membership",
+                        subtitle = "${membership.planName} • Expires ${membership.nextRenewalDate}",
+                        icon = Icons.Rounded.CardMembership,
+                        iconGradient = listOf(Color(0xFF10B981), Color(0xFF0EA5E9)),
+                        borderColor = mintBorder,
+                        arrowBgColor = mintBtnBg,
+                        arrowTint = semantic.activeGreen,
+                        testTag = "home_membership_card",
+                        onClick = onNavigateToMembership
+                    )
+                }
+
+                item {
+                    val lavenderBorder = if (isDark) Color(0xFF3E2F6E) else Color(0xFFD6C7FF)
+                    val lavenderBtnBg = if (isDark) Color(0xFF2B2150) else Color(0xFFEDE9FE)
+                    val rankTitle = if (member.stats.leaderboardRank > 0) {
+                        "Club Rank #${member.stats.leaderboardRank}"
+                    } else {
+                        "Club Leaderboard"
+                    }
+                    val rankSubtitle = if (member.stats.leaderboardRank > 0) {
+                        "Ranked #${member.stats.leaderboardRank} of ${member.stats.totalGymMembers} • ${member.stats.totalWorkouts} total visits"
+                    } else {
+                        "Scan entrance QR or log meals to climb club ranks"
+                    }
+                    HomeUnifiedActionCard(
+                        title = rankTitle,
+                        subtitle = rankSubtitle,
+                        icon = Icons.Rounded.EmojiEvents,
+                        iconGradient = listOf(Color(0xFF8B5CF6), Color(0xFFD97706)),
+                        borderColor = lavenderBorder,
+                        arrowBgColor = lavenderBtnBg,
+                        arrowTint = MaterialTheme.colorScheme.tertiary,
+                        testTag = "home_leaderboard_position_card",
+                        onClick = onNavigateToLeaderboard
+                    )
+                }
+
+                item {
+                    val goldBorder = if (isDark) Color(0xFF54411C) else Color(0xFFF3D48A)
+                    val goldBtnBg = if (isDark) Color(0xFF3B2D12) else Color(0xFFFEF3C7)
+                    val ann = state.latestAnnouncement
+                    HomeUnifiedActionCard(
+                        title = ann?.title ?: "Club Announcements",
+                        subtitle = ann?.description ?: "Events, challenges & live gym updates",
+                        icon = Icons.Rounded.Campaign,
+                        iconGradient = listOf(Color(0xFF4F6BF6), Color(0xFFE59712)),
+                        borderColor = goldBorder,
+                        arrowBgColor = goldBtnBg,
+                        arrowTint = semantic.warningAmber,
+                        testTag = "home_latest_announcement_card",
+                        onClick = onNavigateToAnnouncements
+                    )
+                }
+
+                // Active Club Promotional Offer (when pushed by Admin)
+                state.activeOffer?.let { offer ->
+                    item {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_promotional_offer_card"),
+                            shape = RoundedCornerShape(20.dp),
+                            color = semantic.warningAmberContainer,
+                            border = BorderStroke(1.dp, semantic.warningAmber.copy(alpha = 0.5f)),
+                            onClick = onNavigateToMembership
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(semantic.warningAmber.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalOffer,
+                                        contentDescription = "Special Club Offer",
+                                        tint = semantic.warningAmber
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = offer.badgeText.ifBlank { "CLUB OFFER" },
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         color = semantic.warningAmber
                                     )
-                                    if (!offer.discountCode.isNullOrBlank()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = MaterialTheme.colorScheme.surface
-                                        ) {
-                                            Text(
-                                                text = "CODE: ${offer.discountCode}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = offer.title,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${offer.subtitle} • Valid ${offer.validUntilLabel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = offer.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "${offer.subtitle} • Valid ${offer.validUntilLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
 
-            // 7. Quick-Access Feature Grid
-            item {
-                SectionHeader(title = "Quick Access")
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickAccessCard(
-                            title = "Entrance QR",
-                            subtitle = "Scan gym door code",
-                            icon = Icons.Rounded.QrCodeScanner,
-                            accentColor = MaterialTheme.colorScheme.primary,
-                            testTag = "quick_access_qr",
-                            onClick = onNavigateToQrAttendance,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickAccessCard(
-                            title = "My Membership",
-                            subtitle = membership.status.label,
-                            icon = Icons.Rounded.CardMembership,
-                            accentColor = semantic.activeGreen,
-                            testTag = "quick_access_membership",
-                            onClick = onNavigateToMembership,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        QuickAccessCard(
-                            title = "Healthy Goals",
-                            subtitle = "${state.proteinLoggedGrams}g protein logged",
-                            icon = Icons.Rounded.Restaurant,
-                            accentColor = semantic.infoCyan,
-                            testTag = "quick_access_goals",
-                            onClick = onNavigateToGoals,
-                            modifier = Modifier.weight(1f)
-                        )
-                        QuickAccessCard(
-                            title = "Announcements",
-                            subtitle = "Events & challenges",
-                            icon = Icons.Rounded.Campaign,
-                            accentColor = semantic.warningAmber,
-                            testTag = "quick_access_announcements",
-                            onClick = onNavigateToAnnouncements,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
+@Composable
+private fun HeroStatCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(1.dp)
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+@Composable
+private fun GymHeroDialEmblem(
+    checkedIn: Boolean,
+    readinessProgress: Float,
+    isDark: Boolean
+) {
+    val primaryAccent = if (checkedIn) {
+        if (isDark) Color(0xFF34D399) else Color(0xFF16A34A)
+    } else {
+        if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+    }
+    val secondaryAccent = if (checkedIn) Color(0xFF2DD4BF) else Color(0xFF0EA5E9)
+    val trackColor = if (isDark) Color(0xFF27395E) else Color(0xFFC8DCFF)
+
+    Box(
+        modifier = Modifier.size(116.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val dialRadius = size.minDimension * 0.46f
+
+            // Calibrated gym stopwatch / barbell plate notches around outer ring
+            val tickCount = 24
+            for (i in 0 until tickCount) {
+                val angleRad = Math.toRadians((i * (360.0 / tickCount)) - 90.0)
+                val innerR = if (i % 6 == 0) dialRadius - 7.dp.toPx() else dialRadius - 4.dp.toPx()
+                val start = Offset(
+                    x = center.x + (innerR * kotlin.math.cos(angleRad)).toFloat(),
+                    y = center.y + (innerR * kotlin.math.sin(angleRad)).toFloat()
+                )
+                val end = Offset(
+                    x = center.x + (dialRadius * kotlin.math.cos(angleRad)).toFloat(),
+                    y = center.y + (dialRadius * kotlin.math.sin(angleRad)).toFloat()
+                )
+                drawLine(
+                    color = if (i % 6 == 0) primaryAccent.copy(alpha = 0.55f) else trackColor,
+                    start = start,
+                    end = end,
+                    strokeWidth = if (i % 6 == 0) 2.dp.toPx() else 1.2.dp.toPx()
+                )
+            }
+
+            // Inner progress arc track
+            val arcInset = 13.dp.toPx()
+            val arcSize = androidx.compose.ui.geometry.Size(
+                width = size.width - arcInset * 2,
+                height = size.height - arcInset * 2
+            )
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(arcInset, arcInset),
+                size = arcSize,
+                style = Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            )
+            drawArc(
+                brush = Brush.sweepGradient(listOf(primaryAccent, secondaryAccent, primaryAccent)),
+                startAngle = -90f,
+                sweepAngle = (readinessProgress.coerceIn(0.1f, 1f)) * 360f,
+                useCenter = false,
+                topLeft = Offset(arcInset, arcInset),
+                size = arcSize,
+                style = Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+            )
+        }
+
+        // Crisp gym dumbbell / verified badge core
+        Surface(
+            modifier = Modifier.size(66.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.5.dp, primaryAccent.copy(alpha = 0.45f)),
+            shadowElevation = 3.dp
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(8.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(primaryAccent, secondaryAccent))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (checkedIn) Icons.Rounded.VerifiedUser else Icons.Rounded.FitnessCenter,
+                    contentDescription = if (checkedIn) "Floor Access Active" else "Gym Session Ready",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeUnifiedActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    iconGradient: List<Color>,
+    borderColor: Color,
+    arrowBgColor: Color,
+    arrowTint: Color,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, borderColor),
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(iconGradient)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(arrowBgColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open $title",
+                    tint = arrowTint,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

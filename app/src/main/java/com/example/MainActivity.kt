@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val (themeMode, setThemeMode) = rememberThemeController(AppThemeMode.DARK)
+            val (themeMode, setThemeMode) = rememberThemeController(AppThemeMode.LIGHT)
             ApexPulseTheme(themeMode = themeMode) {
                 ApexPulseAppNavHost(
                     currentThemeMode = themeMode,

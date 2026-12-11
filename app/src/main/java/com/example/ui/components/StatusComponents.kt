@@ -63,7 +63,9 @@ fun MembershipStatusBadge(
             Text(
                 text = status.label.uppercase(),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                color = fg
+                color = fg,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }
@@ -99,7 +101,9 @@ fun DataSourceBadge(
             Text(
                 text = source.label,
                 style = MaterialTheme.typography.labelSmall,
-                color = fg
+                color = fg,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

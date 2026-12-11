@@ -21,9 +21,11 @@ import com.example.models.MembershipOverview
 import com.example.models.PersonalStats
 import com.example.models.UpdateAvailabilityState
 import com.example.models.UserRole
+import com.example.updater.AppUpdateManager
+import com.example.updater.AppUpdateManagerState
+import com.example.updater.AppUpdateStage
 import com.example.utils.AvatarUtils
 import com.example.utils.GitHubReleaseChecker
-import com.example.utils.GitHubReleaseResult
 import com.example.utils.ImageCompressionUtils
 import com.example.utils.MembershipCycleCalculator
 import com.example.utils.StreakAndLeaderboardEngine
@@ -51,7 +53,8 @@ data class MemberProfileUiState(
             "Live Google Sign-In & Firestore synchronization",
             "Common entrance QR scanner with rotating anti-fraud tokens",
             "Nutrition servings tracker with Missing Data analytics"
-        )
+        ),
+        githubRepo = AppConfig.DEFAULT_GITHUB_REPO
     ),
     val profileStatusMessage: String? = null,
     val updateActionMessage: String? = null,
@@ -65,21 +68,12 @@ private data class ProfileAccountStreams(
     val attendance: List<AttendanceRecordDoc>
 )
 
-private data class ProfileClubStreams(
-    val leaderboardStats: List<LeaderboardStatDoc>,
-    val referrals: List<ReferralRecordDoc>,
-    val remoteConfig: AppConfigDoc?,
-    val checkingUpdate: Boolean
-)
-
 class ProfileViewModel(
     private val repository: MemberFirestoreRepository,
     private val currentUserId: String
 ) : ViewModel() {
 
     private val _remoteAppConfig = MutableStateFlow<AppConfigDoc?>(null)
-    private val _githubRelease = MutableStateFlow<GitHubReleaseResult?>(null)
-    private val _checkingUpdate = MutableStateFlow(false)
     private val _updateActionMessage = MutableStateFlow<String?>(null)
     private val _profileStatusMessage = MutableStateFlow<String?>(null)
     private val _isSavingProfile = MutableStateFlow(false)
@@ -94,10 +88,6 @@ class ProfileViewModel(
                 .catch { /* Preserve default/last known config on transient offline state */ }
                 .collect { config ->
                     _remoteAppConfig.value = config
-                    val repoSlug = config?.githubRepo?.takeIf { it.isNotBlank() } ?: AppConfig.DEFAULT_GITHUB_REPO
-                    if (repoSlug.isNotBlank() && _githubRelease.value == null) {
-                        _githubRelease.value = GitHubReleaseChecker.fetchLatestRelease(repoSlug)
-                    }
                 }
         }
     }
@@ -115,10 +105,9 @@ class ProfileViewModel(
         repository.observeLeaderboardStats().catch { emit(emptyList()) },
         repository.observeMyReferrals(currentUserId).catch { emit(emptyList()) },
         _remoteAppConfig,
-        _githubRelease,
-        _checkingUpdate
-    ) { lbStats, referrals, remoteConfig, ghRelease, checking ->
-        ProfileClubStreamsExtended(lbStats, referrals, remoteConfig, ghRelease, checking)
+        AppUpdateManager.state
+    ) { lbStats, referrals, remoteConfig, updaterState ->
+        ProfileClubStreamsExtended(lbStats, referrals, remoteConfig, updaterState)
     }
 
     private val feedbackStreams = combine(
@@ -189,8 +178,10 @@ class ProfileViewModel(
         }
 
         val remote = club.remoteConfig
-        val gh = club.ghRelease
-        val firestoreVer = remote?.latestVersion?.takeIf { it.isNotBlank() } ?: AppConfig.INSTALLED_VERSION
+        val updater = club.updaterState
+        val gh = updater.release
+        val installedVer = updater.installedVersion.ifBlank { AppConfig.INSTALLED_VERSION }
+        val firestoreVer = remote?.latestVersion?.takeIf { it.isNotBlank() } ?: installedVer
         val ghVer = gh?.version?.takeIf { it.isNotBlank() }
         val useGhRelease = ghVer != null && !GitHubReleaseChecker.isNewerVersion(firestoreVer, ghVer)
 
@@ -204,21 +195,40 @@ class ProfileViewModel(
             useGhRelease && gh!!.highlights.isNotEmpty() -> gh.highlights
             !remote?.releaseHighlights.isNullOrEmpty() -> remote!!.releaseHighlights
             else -> listOf(
-                "Real-time Firestore club sync & Google Sign-In",
+                "Real-time club sync & entrance check-ins",
                 "Common entrance QR verification with anti-fraud checks",
                 "Daily healthy food servings tracker & 7-day insights"
             )
         }
-        val resolvedRepo = remote?.githubRepo?.takeIf { it.isNotBlank() }
-            ?: AppConfig.DEFAULT_GITHUB_REPO.takeIf { it.isNotBlank() }
-        val resolvedDownloadUrl = remote?.downloadUrl?.takeIf { it.isNotBlank() }
-            ?: gh?.downloadUrl
-            ?: resolvedRepo?.let { "https://github.com/$it/releases/latest" }
+        val resolvedRepo = updater.githubRepo.ifBlank { AppConfig.DEFAULT_GITHUB_REPO }
+        val resolvedDownloadUrl = gh?.downloadUrl ?: remote?.downloadUrl?.takeIf { it.isNotBlank() }
 
-        val updateState = when {
-            club.checkingUpdate -> UpdateAvailabilityState.CHECKING
-            GitHubReleaseChecker.isNewerVersion(latestVersion, AppConfig.INSTALLED_VERSION) -> UpdateAvailabilityState.UPDATE_AVAILABLE
-            else -> UpdateAvailabilityState.UP_TO_DATE
+        val updateState = when (updater.stage) {
+            AppUpdateStage.CHECKING -> UpdateAvailabilityState.CHECKING
+            AppUpdateStage.READY_TO_INSTALL,
+            AppUpdateStage.PENDING_USER_CONFIRMATION,
+            AppUpdateStage.PERMISSION_REQUIRED -> UpdateAvailabilityState.READY_TO_INSTALL
+            AppUpdateStage.UPDATE_AVAILABLE,
+            AppUpdateStage.DOWNLOADING,
+            AppUpdateStage.VERIFYING,
+            AppUpdateStage.INSTALLING,
+            AppUpdateStage.CANCELLED -> {
+                if (GitHubReleaseChecker.isNewerVersion(latestVersion, installedVer)) {
+                    UpdateAvailabilityState.UPDATE_AVAILABLE
+                } else {
+                    UpdateAvailabilityState.UP_TO_DATE
+                }
+            }
+            AppUpdateStage.INSTALLED,
+            AppUpdateStage.UP_TO_DATE,
+            AppUpdateStage.IDLE,
+            AppUpdateStage.FAILED -> {
+                if (GitHubReleaseChecker.isNewerVersion(latestVersion, installedVer)) {
+                    UpdateAvailabilityState.UPDATE_AVAILABLE
+                } else {
+                    UpdateAvailabilityState.UP_TO_DATE
+                }
+            }
         }
 
         MemberProfileUiState(
@@ -228,7 +238,7 @@ class ProfileViewModel(
             membership = membershipOverview,
             attendanceHistory = history,
             updateInfo = AppUpdateInfo(
-                installedVersion = AppConfig.INSTALLED_VERSION,
+                installedVersion = installedVer,
                 latestVersion = latestVersion,
                 releaseDate = releaseDate,
                 availabilityState = updateState,
@@ -237,7 +247,7 @@ class ProfileViewModel(
                 githubRepo = resolvedRepo
             ),
             profileStatusMessage = feedback.first,
-            updateActionMessage = feedback.second,
+            updateActionMessage = updater.errorMessage ?: updater.statusMessage ?: feedback.second,
             isSavingProfile = feedback.third
         )
     }.catch { error ->
@@ -313,33 +323,9 @@ class ProfileViewModel(
         _profileStatusMessage.value = null
     }
 
-    fun checkForAppUpdates() {
-        if (_checkingUpdate.value) return
-        _checkingUpdate.value = true
+    fun checkForAppUpdates(context: Context) {
         _updateActionMessage.value = null
-        viewModelScope.launch {
-            try {
-                val config = repository.getAppConfig()
-                _remoteAppConfig.value = config
-                val repoSlug = config?.githubRepo?.takeIf { it.isNotBlank() } ?: AppConfig.DEFAULT_GITHUB_REPO
-                val gh = if (repoSlug.isNotBlank()) GitHubReleaseChecker.fetchLatestRelease(repoSlug) else null
-                if (gh != null) _githubRelease.value = gh
-
-                _checkingUpdate.value = false
-                val firestoreVer = config?.latestVersion?.takeIf { it.isNotBlank() } ?: AppConfig.INSTALLED_VERSION
-                val ghVer = gh?.version?.takeIf { it.isNotBlank() }
-                val latest = if (ghVer != null && !GitHubReleaseChecker.isNewerVersion(firestoreVer, ghVer)) ghVer else firestoreVer
-
-                _updateActionMessage.value = if (GitHubReleaseChecker.isNewerVersion(latest, AppConfig.INSTALLED_VERSION)) {
-                    "New Gymimpulse release v$latest is available for download."
-                } else {
-                    "You are running the latest version (v${AppConfig.INSTALLED_VERSION})."
-                }
-            } catch (e: Exception) {
-                _checkingUpdate.value = false
-                _updateActionMessage.value = e.toFriendlyFirestoreMessage("Unable to check app updates right now.")
-            }
-        }
+        AppUpdateManager.checkForUpdates(context, force = true)
     }
 }
 
@@ -347,6 +333,5 @@ private data class ProfileClubStreamsExtended(
     val leaderboardStats: List<LeaderboardStatDoc>,
     val referrals: List<ReferralRecordDoc>,
     val remoteConfig: AppConfigDoc?,
-    val ghRelease: GitHubReleaseResult?,
-    val checkingUpdate: Boolean
+    val updaterState: AppUpdateManagerState
 )

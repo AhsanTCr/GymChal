@@ -152,7 +152,7 @@ fun DailyGoalsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -162,9 +162,10 @@ fun DailyGoalsScreen(
                                 centerTitle = "${state.takenCount}/${state.dailyFoodTarget}",
                                 centerSubtitle = "foods",
                                 ringColor = semantic.activeGreen,
-                                size = 96.dp
+                                size = 84.dp,
+                                strokeWidth = 8.dp
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "Daily Food Goal",
                                 style = MaterialTheme.typography.titleSmall,
@@ -181,9 +182,10 @@ fun DailyGoalsScreen(
                                 centerTitle = "${state.loggedProteinGrams}g",
                                 centerSubtitle = "of ${state.proteinGoalGrams}g",
                                 ringColor = semantic.infoCyan,
-                                size = 96.dp
+                                size = 84.dp,
+                                strokeWidth = 8.dp
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
                                 text = "Protein Target",
                                 style = MaterialTheme.typography.titleSmall,
@@ -208,8 +210,8 @@ fun DailyGoalsScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -221,6 +223,30 @@ fun DailyGoalsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            val trackedCount = state.chartPoints.count { it.source != DataSourceType.MISSING }
+                            val avgGrams = if (trackedCount > 0) {
+                                state.chartPoints
+                                    .filter { it.source != DataSourceType.MISSING }
+                                    .sumOf { it.proteinGrams } / trackedCount
+                            } else 0
+                            val summaryPillText = when (state.selectedPeriod) {
+                                NutritionChartPeriod.DAILY -> "${state.loggedProteinGrams}g today"
+                                NutritionChartPeriod.WEEKLY -> if (trackedCount > 0) "${avgGrams}g avg • $trackedCount/7d" else "0/7d tracked"
+                                NutritionChartPeriod.MONTHLY -> if (trackedCount > 0) "${avgGrams}g avg • $trackedCount/4w" else "0/4w tracked"
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = summaryPillText,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                )
+                            }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

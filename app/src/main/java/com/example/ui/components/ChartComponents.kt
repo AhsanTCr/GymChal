@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +31,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.models.DataSourceType
@@ -105,35 +109,53 @@ fun NutritionBarChart(
     val estimatedColor = semantic.infoCyan
     val missingColor = MaterialTheme.colorScheme.outline
     val goalLineColor = semantic.warningAmber.copy(alpha = 0.7f)
+    val allMissing = points.isNotEmpty() && points.all { it.source == DataSourceType.MISSING || it.proteinGrams <= 0 }
 
     Column(modifier = modifier.fillMaxWidth()) {
         // Legend explicitly distinguishing actual logged, estimated, and missing data
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ChartLegendItem(color = loggedColor, label = "Actual Logged")
             ChartLegendItem(color = estimatedColor, label = "Estimated")
             ChartLegendItem(color = missingColor, label = "Not tracked")
         }
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (allMissing) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp)
+            ) {
+                Text(
+                    text = "No foods logged in this window yet — tap Take below to track protein.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+            }
+        }
 
         val maxVal = (points.maxOfOrNull { maxOf(it.proteinGrams, it.goalGrams) } ?: 140).coerceAtLeast(1)
 
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp)
+                .height(if (allMissing) 76.dp else 118.dp)
         ) {
             val count = points.size.coerceAtLeast(1)
             val slotWidth = size.width / count
-            val barWidth = (slotWidth * 0.46f).coerceAtMost(36.dp.toPx())
-            val chartHeight = size.height - 8.dp.toPx()
+            val barWidth = (slotWidth * 0.44f).coerceAtMost(32.dp.toPx())
+            val chartHeight = size.height - 6.dp.toPx()
 
             // Target goal dashed line
             val goalRatio = points.firstOrNull()?.goalGrams?.toFloat()?.div(maxVal) ?: 0.85f
-            val goalY = chartHeight * (1f - goalRatio.coerceIn(0.1f, 0.95f))
+            val goalY = chartHeight * (1f - goalRatio.coerceIn(0.1f, 0.92f))
             drawLine(
                 color = goalLineColor,
                 start = Offset(0f, goalY),
@@ -145,9 +167,9 @@ fun NutritionBarChart(
             points.forEachIndexed { index, point ->
                 val left = slotWidth * index + (slotWidth - barWidth) / 2f
                 if (point.source == DataSourceType.MISSING || point.proteinGrams <= 0) {
-                    val emptyHeight = 14.dp.toPx()
+                    val emptyHeight = 12.dp.toPx()
                     drawRoundRect(
-                        color = missingColor.copy(alpha = 0.45f),
+                        color = missingColor.copy(alpha = 0.5f),
                         topLeft = Offset(left, chartHeight - emptyHeight),
                         size = Size(barWidth, emptyHeight),
                         cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
@@ -186,23 +208,36 @@ fun NutritionBarChart(
         Spacer(modifier = Modifier.height(6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceAround
+            verticalAlignment = Alignment.CenterVertically
         ) {
             points.forEach { point ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
-                        text = if (point.source == DataSourceType.MISSING) "Not tracked" else "${point.proteinGrams}g",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = when (point.source) {
+                            DataSourceType.MISSING -> "--"
+                            DataSourceType.ESTIMATED -> "~${point.proteinGrams}g"
+                            DataSourceType.LOGGED -> "${point.proteinGrams}g"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = when (point.source) {
                             DataSourceType.LOGGED -> MaterialTheme.colorScheme.onSurface
                             DataSourceType.ESTIMATED -> semantic.infoCyan
                             DataSourceType.MISSING -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        },
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
                     )
                     Text(
                         text = point.label,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Clip
                     )
                 }
             }
@@ -223,7 +258,9 @@ private fun ChartLegendItem(color: Color, label: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }

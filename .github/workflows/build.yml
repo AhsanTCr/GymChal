@@ -1,4 +1,4 @@
-name: Build Gymimpulse APK
+name: Build GymChal APK
 
 on:
   push:
@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Build APK
+    name: Build Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -59,15 +59,62 @@ jobs:
             echo "::warning::app/google-services.json is missing and secrets.GOOGLE_SERVICES_JSON is not set. The APK will build, but Google Sign-In and Firestore will show 'Firebase is not configured for this build' until you add the GOOGLE_SERVICES_JSON secret in GitHub."
           fi
 
-      - name: Build APK with Gradle
+      - name: Configure Release Signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          LEGACY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          LEGACY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          gradle assembleDebug --no-daemon --stacktrace
+          STORE_FILE="/tmp/release-keystore.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="${RELEASE_STORE_PASSWORD:-$LEGACY_STORE_PASSWORD}"
+            RESOLVED_KEY_PASSWORD="${RELEASE_KEY_PASSWORD:-$LEGACY_KEY_PASSWORD}"
+            if [ -z "$RESOLVED_STORE_PASSWORD" ] || [ -z "$RESOLVED_KEY_PASSWORD" ]; then
+              echo "::error::KEYSTORE_BASE64 is set, so RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD secrets must also be configured."
+              exit 1
+            fi
+            echo "Decoded release keystore to $STORE_FILE."
+          else
+            echo "::warning::secrets.KEYSTORE_BASE64 is not set. Generating an ephemeral CI-only keystore at $STORE_FILE (alias: upload) so assembleRelease can complete."
+            rm -f "$STORE_FILE"
+            RESOLVED_STORE_PASSWORD="ci-ephemeral-password"
+            RESOLVED_KEY_PASSWORD="ci-ephemeral-password"
+            keytool -genkeypair -v \
+              -keystore "$STORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 1 \
+              -alias upload \
+              -storepass "$RESOLVED_STORE_PASSWORD" \
+              -keypass "$RESOLVED_KEY_PASSWORD" \
+              -dname "CN=GymChal CI, OU=Mobile, O=GymChal, L=San Francisco, S=CA, C=US"
+          fi
 
-      - name: Upload APK Artifact
+          {
+            echo "KEYSTORE_PATH=$STORE_FILE"
+            echo "STORE_PASSWORD=$RESOLVED_STORE_PASSWORD"
+            echo "KEY_PASSWORD=$RESOLVED_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release APK with Gradle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "./gradlew" ] && [ -f "./gradle/wrapper/gradle-wrapper.jar" ]; then
+            chmod +x ./gradlew
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          else
+            gradle assembleRelease --no-daemon --stacktrace
+          fi
+
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Gymimpulse-Debug-APK
-          path: app/build/outputs/apk/debug/*.apk
-          
+          name: GymChal-Release-APK
+          path: app/build/outputs/apk/release/*.apk

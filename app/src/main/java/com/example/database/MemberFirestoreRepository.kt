@@ -11,11 +11,13 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -43,6 +45,59 @@ class MemberFirestoreRepository(
     private val shortDateFormat = SimpleDateFormat("MMM d, yyyy", Locale.US)
     private val monthKeyFormat = SimpleDateFormat("yyyy-MM", Locale.US)
     private val timeFormat = SimpleDateFormat("hh:mm a", Locale.US)
+
+    private val isPausedGuestSession: Boolean
+        get() = AppConfig.PAUSE_ACCOUNT_GATE && auth?.currentUser == null
+
+    private fun isPreviewGuestUser(userId: String): Boolean =
+        isPausedGuestSession && userId == AppConfig.PREVIEW_GUEST_UID
+
+    private val guestProfileFlow by lazy {
+        val joined = shortDateFormat.format(Calendar.getInstance().time)
+        MutableStateFlow(
+            UserProfileDoc(
+                id = AppConfig.PREVIEW_GUEST_UID,
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                memberCode = "GP-PREVIEW",
+                fullName = "GymChal Member",
+                phone = null,
+                email = "member@gymimpulse.fit",
+                avatarData = null,
+                role = "MEMBER",
+                joinedDate = joined,
+                fitnessGoal = "Strength & ${AppConfig.DEFAULT_PROTEIN_GOAL_GRAMS}g Daily Protein",
+                referralCode = "GP-REF-PREVIEW"
+            )
+        )
+    }
+
+    private val guestMembershipFlow by lazy {
+        val startCal = Calendar.getInstance()
+        val endCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 30) }
+        val startLabel = shortDateFormat.format(startCal.time)
+        val endLabel = shortDateFormat.format(endCal.time)
+        MutableStateFlow(
+            MembershipRecordDoc(
+                id = "current",
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                planName = AppConfig.DEFAULT_PLAN_NAME,
+                monthlyFeeUsd = AppConfig.DEFAULT_MONTHLY_FEE_USD,
+                membershipStartDate = startLabel,
+                cycleStartDate = startLabel,
+                cycleEndDate = endLabel,
+                nextRenewalDate = endLabel,
+                status = "ACTIVE",
+                autoRenewEnabled = false
+            )
+        )
+    }
+
+    private val guestPaymentRequestsFlow = MutableStateFlow<List<PaymentRequestDoc>>(emptyList())
+    private val guestAttendanceFlow = MutableStateFlow<List<AttendanceRecordDoc>>(emptyList())
+    private val guestFoodLogsFlow = MutableStateFlow<List<DailyFoodLogDoc>>(emptyList())
+    private val guestSettingsFlow = MutableStateFlow<MemberSettingsDoc?>(
+        MemberSettingsDoc(userId = AppConfig.PREVIEW_GUEST_UID)
+    )
 
     private fun requireDb(): FirebaseFirestore {
         return db ?: throw IllegalStateException(
@@ -75,6 +130,7 @@ class MemberFirestoreRepository(
     // --- 1. Member Profile ---
 
     fun observeUserProfile(userId: String): Flow<UserProfileDoc?> {
+        if (isPreviewGuestUser(userId)) return guestProfileFlow
         val firestore = db ?: return flowOf(null)
         val path = "users/$userId"
         return firestore.collection("users").document(userId)
@@ -90,6 +146,7 @@ class MemberFirestoreRepository(
     }
 
     suspend fun getUserProfile(userId: String): UserProfileDoc? {
+        if (isPreviewGuestUser(userId)) return guestProfileFlow.value
         val firestore = db ?: return null
         val docRef = firestore.collection("users").document(userId)
         return try {
@@ -236,6 +293,17 @@ class MemberFirestoreRepository(
         avatarData: String?,
         fitnessGoal: String?
     ) {
+        if (isPausedGuestSession) {
+            guestProfileFlow.update { current ->
+                current.copy(
+                    fullName = fullName.trim().ifBlank { current.fullName },
+                    phone = phone?.trim()?.takeIf { it.isNotBlank() },
+                    avatarData = avatarData,
+                    fitnessGoal = fitnessGoal?.trim()?.takeIf { it.isNotBlank() } ?: current.fitnessGoal
+                )
+            }
+            return
+        }
         val firestore = requireDb()
         val uid = requireUserId()
         val docRef = firestore.collection("users").document(uid)
@@ -275,6 +343,7 @@ class MemberFirestoreRepository(
     // --- 2. Membership, Payment Requests & Verified Payments ---
 
     fun observeMembership(userId: String): Flow<MembershipRecordDoc?> {
+        if (isPreviewGuestUser(userId)) return guestMembershipFlow
         val firestore = db ?: return flowOf(null)
         val path = "users/$userId/memberships/current"
         return firestore.collection("users").document(userId)
@@ -291,6 +360,7 @@ class MemberFirestoreRepository(
     }
 
     fun observePaymentHistory(userId: String): Flow<List<PaymentRecordDoc>> {
+        if (isPreviewGuestUser(userId)) return flowOf(emptyList())
         val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/payments"
         return firestore.collection("users").document(userId)
@@ -304,6 +374,7 @@ class MemberFirestoreRepository(
     }
 
     fun observePaymentRequests(userId: String): Flow<List<PaymentRequestDoc>> {
+        if (isPreviewGuestUser(userId)) return guestPaymentRequestsFlow
         val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/payment_requests"
         return firestore.collection("users").document(userId)
@@ -323,6 +394,23 @@ class MemberFirestoreRepository(
         paymentMethod: String,
         referenceNote: String?
     ): String {
+        if (isPausedGuestSession) {
+            val requestId = "req_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+            val request = PaymentRequestDoc(
+                id = requestId,
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                memberName = memberName,
+                memberCode = memberCode,
+                amountFormatted = amountFormatted,
+                paymentMethod = paymentMethod,
+                referenceNote = referenceNote?.trim()?.takeIf { it.isNotBlank() },
+                paymentDateLabel = shortDateFormat.format(Calendar.getInstance().time),
+                status = "PENDING_VERIFICATION",
+                isVerified = false
+            )
+            guestPaymentRequestsFlow.update { listOf(request) + it }
+            return requestId
+        }
         val firestore = requireDb()
         val uid = requireUserId()
         val requestId = "req_${UUID.randomUUID().toString().replace("-", "").take(12)}"
@@ -354,6 +442,7 @@ class MemberFirestoreRepository(
     // --- 3. Common Entrance QR Attendance ---
 
     fun observeAttendanceRecords(userId: String): Flow<List<AttendanceRecordDoc>> {
+        if (isPreviewGuestUser(userId)) return guestAttendanceFlow
         val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/attendance"
         return firestore.collection("users").document(userId)
@@ -374,6 +463,25 @@ class MemberFirestoreRepository(
         memberNameForLeaderboard: String,
         avatarDataForLeaderboard: String?
     ): AttendanceRecordDoc {
+        if (isPausedGuestSession) {
+            if (guestAttendanceFlow.value.any { it.dateKey == dateKey }) {
+                throw IllegalStateException("You have already checked in today ($dateKey).")
+            }
+            val now = Calendar.getInstance()
+            val record = AttendanceRecordDoc(
+                id = dateKey,
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                dateKey = dateKey,
+                dateLabel = shortDateFormat.format(now.time),
+                checkInTime = timeFormat.format(now.time),
+                zoneLabel = zoneLabel,
+                gymCode = gymCode,
+                verificationToken = verificationToken,
+                verifiedViaCommonQr = true
+            )
+            guestAttendanceFlow.update { (listOf(record) + it).sortedByDescending { rec -> rec.dateKey } }
+            return record
+        }
         val firestore = requireDb()
         val uid = requireUserId()
         val now = Calendar.getInstance()
@@ -506,6 +614,7 @@ class MemberFirestoreRepository(
     // --- 4. Daily Food & Nutrition Logs ---
 
     fun observeFoodLogs(userId: String): Flow<List<DailyFoodLogDoc>> {
+        if (isPreviewGuestUser(userId)) return guestFoodLogsFlow
         val firestore = db ?: return flowOf(emptyList())
         val path = "users/$userId/food_logs"
         return firestore.collection("users").document(userId)
@@ -525,6 +634,26 @@ class MemberFirestoreRepository(
         allLogsMapForScore: Map<String, DailyFoodLogDoc>,
         memberNameForLeaderboard: String
     ) {
+        if (isPausedGuestSession) {
+            val (protein, calories, foodsCount) = NutritionAnalyticsEngine.calculateTotals(servingsByFood)
+            val takenIds = servingsByFood.filterValues { it > 0 }.keys.sorted()
+            val servingsLongMap = servingsByFood.filterValues { it > 0 }.mapValues { it.value.toLong() }
+            val doc = DailyFoodLogDoc(
+                id = dateKey,
+                userId = AppConfig.PREVIEW_GUEST_UID,
+                dateKey = dateKey,
+                dateLabel = dateLabel,
+                takenFoodIds = takenIds,
+                servingsByFood = servingsLongMap,
+                totalProteinGrams = protein.toLong(),
+                totalCalories = calories.toLong(),
+                foodsCount = foodsCount.toLong()
+            )
+            guestFoodLogsFlow.update { current ->
+                (current.filterNot { it.dateKey == dateKey } + doc).sortedByDescending { it.dateKey }
+            }
+            return
+        }
         val firestore = requireDb()
         val uid = requireUserId()
         val (protein, calories, foodsCount) = NutritionAnalyticsEngine.calculateTotals(servingsByFood)
@@ -593,6 +722,7 @@ class MemberFirestoreRepository(
     // --- 5. Member Notification & Reminder Settings ---
 
     fun observeMemberSettings(userId: String): Flow<MemberSettingsDoc?> {
+        if (isPreviewGuestUser(userId)) return guestSettingsFlow
         val firestore = db ?: return flowOf(null)
         val path = "users/$userId/settings/notifications"
         return firestore.collection("users").document(userId)
@@ -609,6 +739,10 @@ class MemberFirestoreRepository(
     }
 
     suspend fun saveMemberSettings(settings: MemberSettingsDoc) {
+        if (isPausedGuestSession) {
+            guestSettingsFlow.value = settings.copy(userId = AppConfig.PREVIEW_GUEST_UID)
+            return
+        }
         val firestore = requireDb()
         val uid = requireUserId()
         val docRef = firestore.collection("users").document(uid)
@@ -629,7 +763,8 @@ class MemberFirestoreRepository(
     fun observeLeaderboardStats(): Flow<List<LeaderboardStatDoc>> {
         val path = "leaderboard_stats"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -648,7 +783,8 @@ class MemberFirestoreRepository(
     fun observeLeaderboardHistory(): Flow<List<LeaderboardHistoryDoc>> {
         val path = "leaderboard_history"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -668,7 +804,8 @@ class MemberFirestoreRepository(
     fun observeAnnouncements(): Flow<List<AnnouncementDoc>> {
         val path = "announcements"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -689,7 +826,8 @@ class MemberFirestoreRepository(
     fun observeCompetitionConfigs(): Flow<List<CompetitionConfigDoc>> {
         val path = "competition_configs"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -708,7 +846,8 @@ class MemberFirestoreRepository(
     fun observePromotionalOffers(): Flow<List<PromotionalOfferDoc>> {
         val path = "promotional_offers"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -729,7 +868,8 @@ class MemberFirestoreRepository(
     fun observeBroadcastNotifications(): Flow<List<BroadcastNotificationDoc>> {
         val path = "notifications_broadcast"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(emptyList())
                 return@flow
             }
@@ -749,7 +889,8 @@ class MemberFirestoreRepository(
     fun observeGymConfig(): Flow<GymConfigDoc?> {
         val path = "gym_config/main_entrance"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(null)
                 return@flow
             }
@@ -769,7 +910,8 @@ class MemberFirestoreRepository(
     fun observeAppConfig(): Flow<AppConfigDoc?> {
         val path = "app_config/current"
         return flow {
-            val firestore = db ?: run {
+            val firestore = if (isPausedGuestSession) null else db
+            if (firestore == null) {
                 emit(null)
                 return@flow
             }
@@ -813,6 +955,7 @@ class MemberFirestoreRepository(
     }
 
     fun observeMyReferrals(userId: String): Flow<List<ReferralRecordDoc>> {
+        if (isPreviewGuestUser(userId)) return flowOf(emptyList())
         val firestore = db ?: return flowOf(emptyList())
         val path = "referrals"
         return firestore.collection(path)
@@ -825,6 +968,7 @@ class MemberFirestoreRepository(
     }
 
     suspend fun getGymConfig(): GymConfigDoc? {
+        if (isPausedGuestSession) return null
         val firestore = db ?: return null
         requireUserId()
         val docRef = firestore.collection("gym_config").document("main_entrance")
@@ -843,6 +987,7 @@ class MemberFirestoreRepository(
     }
 
     suspend fun getAppConfig(): AppConfigDoc? {
+        if (isPausedGuestSession) return null
         val firestore = db ?: return null
         requireUserId()
         val docRef = firestore.collection("app_config").document("current")
