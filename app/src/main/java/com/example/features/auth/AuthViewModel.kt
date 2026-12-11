@@ -66,7 +66,7 @@ class AuthViewModel(
                     _loginState.update {
                         it.copy(
                             isSigningIn = false,
-                            infoMessage = "Select a Google account to continue."
+                            infoMessage = null
                         )
                     }
                 }

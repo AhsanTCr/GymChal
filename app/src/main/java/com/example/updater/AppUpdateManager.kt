@@ -375,10 +375,7 @@ object AppUpdateManager {
                 _state.update {
                     it.copy(
                         verifiedApk = verified,
-                        stage = if (launchInstallerOnReady) it.stage else {
-                            if (canRequestInstallPackages(appContext)) AppUpdateStage.READY_TO_INSTALL
-                            else AppUpdateStage.PERMISSION_REQUIRED
-                        },
+                        stage = AppUpdateStage.READY_TO_INSTALL,
                         statusMessage = if (verified.digestVerified) {
                             "Verified v${verified.versionName} (${verified.packageName}) & SHA-256 digest."
                         } else {
@@ -388,15 +385,9 @@ object AppUpdateManager {
                     )
                 }
 
-                if (launchInstallerOnReady) {
+                val launched = openFallbackSystemInstaller(appContext)
+                if (!launched) {
                     proceedWithVerifiedApk(appContext, finalFile)
-                } else {
-                    NotificationHelper.showAppUpdateNotification(
-                        context = appContext,
-                        version = release.version,
-                        summary = release.highlights.firstOrNull().orEmpty(),
-                        isReadyToInstall = true
-                    )
                 }
             } catch (_: CancellationException) {
                 runCatching { partFile.delete() }
