@@ -536,7 +536,10 @@ object AppUpdateManager {
         }
 
         scope.launch {
-            startPackageInstallerSession(appContext, apkFile)
+            val opened = openFallbackSystemInstaller(appContext)
+            if (!opened) {
+                startPackageInstallerSession(appContext, apkFile)
+            }
         }
     }
 
