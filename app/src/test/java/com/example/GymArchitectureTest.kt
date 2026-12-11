@@ -353,4 +353,82 @@ class GymArchitectureTest {
         )
         assertFalse(stateUpToDate.shouldShowAutoUpdateDialog)
     }
+
+    @Test
+    fun `github web html and expanded assets fallback parses release without REST API`() {
+        val sampleDigest = "c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef01234"
+        val releaseHtml = """
+            <html>
+              <head><title>Release GymChal v1.0.12+0.73 · AhsanTCr/GymChal</title></head>
+              <body>
+                <h1 class="d-inline mr-3">GymChal v1.0.12+0.73</h1>
+                <relative-time datetime="2026-12-11T05:20:00Z">now</relative-time>
+                <div class="markdown-body my-3">
+                  <div class="markdown-heading"><h2>GymChal v1.0.12+0.73 (Build #13)</h2></div>
+                  <ul>
+                    <li>Asset: <code>GymChal-v1.0.12+0.73-release.apk</code></li>
+                    <li>SHA-256: <code>$sampleDigest</code></li>
+                  </ul>
+                </div>
+                <include-fragment src="https://github.com/AhsanTCr/GymChal/releases/expanded_assets/v1.0.12%2B0.73"></include-fragment>
+              </body>
+            </html>
+        """.trimIndent()
+        val expandedAssetsHtml = """
+            <ul>
+              <li>
+                <a href="/AhsanTCr/GymChal/releases/download/v1.0.12%2B0.73/GymChal-v1.0.12%2B0.73-release.apk">
+                  <span>GymChal-v1.0.12+0.73-release.apk</span>
+                </a>
+                <span>19.5 MB</span>
+              </li>
+              <li>
+                <a href="/AhsanTCr/GymChal/releases/download/v1.0.12%2B0.73/GymChal-v1.0.12%2B0.73-release.apk.sha256">
+                  <span>GymChal-v1.0.12+0.73-release.apk.sha256</span>
+                </a>
+                <span>96 Bytes</span>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val parsed = GitHubReleaseChecker.parseGitHubReleaseWebHtml(
+            repoSlug = "AhsanTCr/GymChal",
+            releaseUrl = "https://github.com/AhsanTCr/GymChal/releases/tag/v1.0.12%2B0.73",
+            releaseHtml = releaseHtml,
+            expandedAssetsHtml = expandedAssetsHtml,
+            encodedTagHint = "v1.0.12%2B0.73"
+        )!!
+
+        assertEquals("v1.0.12+0.73", parsed.tagName)
+        assertEquals("1.0.12", parsed.version)
+        assertEquals("GymChal v1.0.12+0.73", parsed.releaseName)
+        assertEquals("2026-12-11", parsed.releaseDate)
+        assertEquals("GymChal-v1.0.12+0.73-release.apk", parsed.apkAssetName)
+        assertEquals(sampleDigest, parsed.sha256Digest)
+        assertTrue(parsed.downloadUrl!!.endsWith(".apk"))
+        assertTrue(parsed.apkSizeBytes > 19_000_000L)
+        assertTrue(GitHubReleaseChecker.isNewerVersion(parsed.version, "1.0.11"))
+    }
+
+    @Test
+    fun `github atom feed fallback extracts tag and notes without REST API`() {
+        val atomXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry>
+                <id>tag:github.com,2008:Repository/12345/v1.0.13%2B0.61</id>
+                <updated>2026-12-11T05:30:00Z</updated>
+                <link rel="alternate" type="text/html" href="https://github.com/AhsanTCr/GymChal/releases/tag/v1.0.13%2B0.61"/>
+                <title>GymChal v1.0.13+0.61</title>
+                <content type="html">&lt;p&gt;Build #14&lt;/p&gt;</content>
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val meta = GitHubReleaseChecker.parseFirstAtomEntryMeta(atomXml)!!
+        assertEquals("v1.0.13+0.61", meta.tagName)
+        assertEquals("GymChal v1.0.13+0.61", meta.title)
+        assertEquals("2026-12-11", meta.updatedDate)
+        assertEquals("1.0.13", GitHubReleaseChecker.extractActualVersion(meta.tagName))
+    }
 }

@@ -39,6 +39,102 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0 build-tools;35.0.0 build-tools;34.0.0'
           accept-android-sdk-licenses: true
 
+      - name: Resolve Release Version and Random Tag
+        id: release_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags --force >/dev/null 2>&1 || true
+
+          python3 - <<'PY'
+          import os
+          import random
+          import re
+          import subprocess
+
+          # Read base version from version.properties
+          props = {}
+          if os.path.exists("version.properties"):
+              with open("version.properties", "r", encoding="utf-8") as f:
+                  for line in f:
+                      line = line.strip()
+                      if "=" in line and not line.startswith("#"):
+                          k, v = line.split("=", 1)
+                          props[k.strip()] = v.strip()
+
+          base_name = props.get("VERSION_NAME", "1.0.0") or "1.0.0"
+          base_code = int(props.get("VERSION_CODE", "1") or "1")
+          run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1") or "1")
+
+          m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", base_name)
+          if m:
+              base_major, base_minor, base_patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+          else:
+              base_major, base_minor, base_patch = 1, 0, 0
+
+          # Inspect existing git tags so repeated pushes without editing version.properties
+          # automatically advance to a strictly newer patch + build code
+          tags_raw = subprocess.check_output(["git", "tag", "-l"], text=True).splitlines()
+          tag_set = set(t.strip() for t in tags_raw if t.strip())
+
+          max_existing_tuple = None
+          for t in tag_set:
+              # Extract the primary semver segment even if the tag has a leading '+' (e.g. +v1.0.11+0.64)
+              for seg in t.split("+"):
+                  vm = re.search(r"(?<![.\d])(\d+)\.(\d+)\.(\d+)(?![.\d])", seg)
+                  if vm:
+                      vt = (int(vm.group(1)), int(vm.group(2)), int(vm.group(3)))
+                      if max_existing_tuple is None or vt > max_existing_tuple:
+                          max_existing_tuple = vt
+                      break
+
+          base_tuple = (base_major, base_minor, base_patch)
+          if max_existing_tuple is not None and max_existing_tuple >= base_tuple:
+              eff_major, eff_minor, eff_patch = (
+                  max_existing_tuple[0],
+                  max_existing_tuple[1],
+                  max_existing_tuple[2] + 1,
+              )
+          else:
+              eff_major, eff_minor, eff_patch = base_tuple
+
+          eff_version = f"{eff_major}.{eff_minor}.{eff_patch}"
+          patch_delta = max(0, eff_patch - base_patch) if (eff_major, eff_minor) == (base_major, base_minor) else len(tag_set)
+          eff_code = max(base_code + patch_delta, run_num + 1, len(tag_set) + 1)
+
+          # Pick random .55 to .85 suffix for both release tag and visible release title
+          candidates = list(range(55, 86))
+          random.shuffle(candidates)
+          selected_tag = ""
+          selected_rand = candidates[0]
+          for r in candidates:
+              cand = f"v{eff_version}+0.{r}"
+              if cand not in tag_set and f"+{cand}" not in tag_set:
+                  selected_tag = cand
+                  selected_rand = r
+                  break
+          if not selected_tag:
+              selected_rand = random.randint(55, 85)
+              selected_tag = f"v{eff_version}+0.{selected_rand}.r{run_num}"
+
+          release_title = f"GymChal {selected_tag}"
+          apk_name = f"GymChal-{selected_tag}-release.apk"
+
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_f:
+              env_f.write(f"APP_VERSION_NAME={eff_version}\n")
+              env_f.write(f"APP_VERSION_CODE={eff_code}\n")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out_f:
+              out_f.write(f"tag_name={selected_tag}\n")
+              out_f.write(f"release_title={release_title}\n")
+              out_f.write(f"version_name={eff_version}\n")
+              out_f.write(f"version_code={eff_code}\n")
+              out_f.write(f"rand_suffix=0.{selected_rand}\n")
+              out_f.write(f"apk_name={apk_name}\n")
+
+          print(f"Resolved build v{eff_version} (code {eff_code}) -> tag={selected_tag}, title={release_title}")
+          PY
+
       - name: Configure Google Services
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
@@ -124,31 +220,13 @@ jobs:
           name: GymChal-Release-APK
           path: app/build/outputs/apk/release/*.apk
 
-      - name: Prepare GitHub Release Metadata and APK Asset
+      - name: Prepare GitHub Release Assets
         id: release_meta
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
-          VERSION_NAME=$(grep -E '^VERSION_NAME=' version.properties | head -n1 | cut -d'=' -f2- | tr -d '[:space:]')
-          VERSION_CODE=$(grep -E '^VERSION_CODE=' version.properties | head -n1 | cut -d'=' -f2- | tr -d '[:space:]')
-          VERSION_NAME="${VERSION_NAME:-1.0.0}"
-          VERSION_CODE="${VERSION_CODE:-1}"
-
-          git fetch --tags --force >/dev/null 2>&1 || true
-          SELECTED_TAG=""
-          for rand in $(shuf -i 55-85); do
-            CANDIDATE="+v${VERSION_NAME}+0.${rand}"
-            if ! git rev-parse -q --verify "refs/tags/${CANDIDATE}" >/dev/null 2>&1; then
-              SELECTED_TAG="$CANDIDATE"
-              break
-            fi
-          done
-          if [ -z "$SELECTED_TAG" ]; then
-            RAND=$(shuf -i 55-85 -n 1)
-            SELECTED_TAG="+v${VERSION_NAME}+0.${RAND}.r${GITHUB_RUN_NUMBER}"
-          fi
-
+          APK_NAME="${{ steps.release_version.outputs.apk_name }}"
           APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' ! -name '*unsigned*' | head -n1)
           if [ -z "$APK_SRC" ]; then
             APK_SRC=$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n1)
@@ -160,20 +238,15 @@ jobs:
 
           rm -rf release-assets
           mkdir -p release-assets
-          APK_NAME="GymChal-v${VERSION_NAME}-release.apk"
           cp "$APK_SRC" "release-assets/${APK_NAME}"
           (cd release-assets && sha256sum "${APK_NAME}" > "${APK_NAME}.sha256")
           APK_SHA256=$(awk '{print $1}' "release-assets/${APK_NAME}.sha256")
 
           {
-            echo "tag_name=${SELECTED_TAG}"
-            echo "version_name=${VERSION_NAME}"
-            echo "version_code=${VERSION_CODE}"
-            echo "apk_name=${APK_NAME}"
             echo "apk_sha256=${APK_SHA256}"
           } >> "$GITHUB_OUTPUT"
 
-          echo "Prepared release ${SELECTED_TAG} (${APK_NAME}, SHA-256: ${APK_SHA256})"
+          echo "Prepared release ${{ steps.release_version.outputs.release_title }} (${APK_NAME}, SHA-256: ${APK_SHA256})"
 
       - name: Publish APK to GitHub Releases
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
@@ -181,16 +254,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tag_name: ${{ steps.release_meta.outputs.tag_name }}
-          name: GymChal v${{ steps.release_meta.outputs.version_name }}
+          tag_name: ${{ steps.release_version.outputs.tag_name }}
+          name: ${{ steps.release_version.outputs.release_title }}
           draft: false
           prerelease: false
           make_latest: true
           generate_release_notes: true
           body: |
-            ## GymChal v${{ steps.release_meta.outputs.version_name }} (Build #${{ steps.release_meta.outputs.version_code }})
-            - Asset: `${{ steps.release_meta.outputs.apk_name }}`
-            - SHA-256: `${{ steps.release_meta.outputs.apk_sha256 }}`
+            ## ${{ steps.release_version.outputs.release_title }} (Build #${{ steps.release_version.outputs.version_code }})
+            - Asset: `${{ steps.release_version.outputs.apk_name }}`
+            - SHA-256: `${{ steps.release_version.outputs.apk_sha256 }}`
           files: |
             release-assets/*.apk
             release-assets/*.sha256

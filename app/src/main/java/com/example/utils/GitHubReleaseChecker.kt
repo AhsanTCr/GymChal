@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 data class GitHubReleaseAsset(
     val name: String,
@@ -34,10 +35,10 @@ sealed class GitHubReleaseFetchResult {
 }
 
 /**
- * Queries GitHub Releases REST API (`/repos/AhsanTCr/GymChal/releases/latest`, with
- * fallback to `/releases?per_page=10`) to detect the latest GymChal APK release,
- * extract actual semantic app versions even when release tags include random push
- * `+0.55..+0.85` suffixes/prefixes, and parse SHA-256 digests when published.
+ * Checks GitHub Releases for the latest GymChal APK release.
+ * Uses HTTP ETag caching against api.github.com and automatically falls back to
+ * rate-limit-free GitHub Web endpoints (`/releases/latest`, `/releases/expanded_assets/...`,
+ * and `/releases.atom`) whenever the REST API hits HTTP 403/429 rate limits.
  */
 object GitHubReleaseChecker {
 
@@ -45,6 +46,18 @@ object GitHubReleaseChecker {
     private val fallbackVersionRegex = Regex("""(?<![+\d.])(\d+\.\d+)""")
     private val labeledSha256Regex = Regex("""(?i)(?:sha-?256|checksum|digest)\s*[:=\s]+\s*`?([0-9a-f]{64})`?""")
     private val standaloneSha256Regex = Regex("""\b([0-9a-fA-F]{64})\b""")
+    private val downloadHrefRegex = Regex("""href\s*=\s*["']([^"']*?/releases/download/[^"']+)["']""", RegexOption.IGNORE_CASE)
+    private val htmlTagRegex = Regex("""<[^>]+>""")
+
+    private const val WEB_USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+
+    private data class CachedEntry(
+        val release: GitHubReleaseResult,
+        val etag: String?,
+        val fetchedAtMs: Long
+    )
+
+    private val cacheByRepo = ConcurrentHashMap<String, CachedEntry>()
 
     suspend fun fetchLatestRelease(
         repoSlug: String = AppConfig.DEFAULT_GITHUB_REPO
@@ -67,39 +80,73 @@ object GitHubReleaseChecker {
             return@withContext GitHubReleaseFetchResult.Failure("Invalid GitHub repository: $cleanSlug")
         }
 
+        val cached = cacheByRepo[cleanSlug]
+
+        // 1. Try rate-limit-friendly REST endpoint first with ETag (304 consumes 0 API quota)
         val latestEndpoint = "https://api.github.com/repos/$cleanSlug/releases/latest"
-        val (latestCode, latestBody) = executeGet(latestEndpoint)
-        val parsedLatest = if (latestCode in 200..299 && !latestBody.isNullOrBlank()) {
-            parseReleaseJson(latestBody)
-        } else {
-            null
+        val apiResp = executeHttpGet(
+            endpoint = latestEndpoint,
+            accept = "application/vnd.github+json",
+            userAgent = "GymChal-Android-Updater",
+            ifNoneMatch = cached?.etag,
+            extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
+        )
+
+        var resolvedRelease: GitHubReleaseResult? = when {
+            apiResp.code == 304 && cached != null -> cached.release
+            apiResp.code in 200..299 && !apiResp.body.isNullOrBlank() -> parseReleaseJson(apiResp.body)
+            else -> null
         }
 
-        val resolvedRelease = if (parsedLatest != null && parsedLatest.downloadUrl?.endsWith(".apk", ignoreCase = true) == true) {
-            parsedLatest
-        } else {
+        // If /releases/latest wasn't sufficient and REST wasn't rate-limited, try /releases?per_page=10
+        if ((resolvedRelease == null || resolvedRelease.downloadUrl?.endsWith(".apk", ignoreCase = true) != true) &&
+            apiResp.code !in setOf(403, 429)
+        ) {
             val listEndpoint = "https://api.github.com/repos/$cleanSlug/releases?per_page=10"
-            val (listCode, listBody) = executeGet(listEndpoint)
-            if (listCode in 200..299 && !listBody.isNullOrBlank()) {
-                parseReleasesArrayJson(listBody) ?: parsedLatest
-            } else {
-                parsedLatest ?: return@withContext GitHubReleaseFetchResult.Failure(
-                    message = when {
-                        latestCode == 404 -> "No published GitHub releases found yet for $cleanSlug."
-                        latestCode == 403 -> "GitHub API rate limit reached. Please try again shortly."
-                        latestCode > 0 -> "GitHub release check failed (HTTP $latestCode)."
-                        else -> "Unable to reach GitHub. Check your internet connection."
-                    },
-                    httpCode = latestCode.takeIf { it > 0 }
-                )
+            val listResp = executeHttpGet(
+                endpoint = listEndpoint,
+                accept = "application/vnd.github+json",
+                userAgent = "GymChal-Android-Updater",
+                extraHeaders = mapOf("X-GitHub-Api-Version" to "2022-11-28")
+            )
+            if (listResp.code in 200..299 && !listResp.body.isNullOrBlank()) {
+                resolvedRelease = parseReleasesArrayJson(listResp.body) ?: resolvedRelease
+            }
+        }
+
+        // 2. Fallback to GitHub Web (/releases/latest + /releases/expanded_assets + /releases.atom)
+        //    This bypasses api.github.com's 60 req/hr IP rate limit completely.
+        if (resolvedRelease == null || resolvedRelease.downloadUrl?.substringBefore('?')?.endsWith(".apk", ignoreCase = true) != true) {
+            val webResolved = fetchLatestViaGitHubWeb(cleanSlug)
+            if (webResolved != null) {
+                resolvedRelease = webResolved
+            }
+        }
+
+        // 3. Final fallback to Atom feed if Web HTML lookup didn't return an APK release
+        if (resolvedRelease == null || resolvedRelease.downloadUrl?.substringBefore('?')?.endsWith(".apk", ignoreCase = true) != true) {
+            val atomResolved = fetchLatestViaAtomFeed(cleanSlug)
+            if (atomResolved != null) {
+                resolvedRelease = atomResolved
             }
         }
 
         if (resolvedRelease == null) {
-            return@withContext GitHubReleaseFetchResult.Failure("No published releases found for $cleanSlug.")
+            // If we have a recent cached release from this session, serve it rather than failing on transient rate-limit
+            if (cached != null) {
+                return@withContext GitHubReleaseFetchResult.Success(cached.release)
+            }
+            return@withContext GitHubReleaseFetchResult.Failure(
+                message = when {
+                    apiResp.code == 404 -> "No published GitHub releases found yet for $cleanSlug."
+                    apiResp.code > 0 -> "Unable to read latest GitHub release right now (HTTP ${apiResp.code})."
+                    else -> "Unable to reach GitHub. Check your internet connection."
+                },
+                httpCode = apiResp.code.takeIf { it > 0 }
+            )
         }
 
-        // If release has a .sha256 checksum asset and no inline digest, fetch it (bounded to 64 KB)
+        // Enrich SHA-256 from .sha256 asset if not already present inline
         val enriched = if (resolvedRelease.sha256Digest == null && !resolvedRelease.checksumAssetUrl.isNullOrBlank()) {
             val checksumDigest = fetchSha256FromChecksumAsset(
                 url = resolvedRelease.checksumAssetUrl,
@@ -110,38 +157,444 @@ object GitHubReleaseChecker {
             resolvedRelease
         }
 
+        cacheByRepo[cleanSlug] = CachedEntry(
+            release = enriched,
+            etag = apiResp.etag ?: cached?.etag,
+            fetchedAtMs = System.currentTimeMillis()
+        )
+
         GitHubReleaseFetchResult.Success(enriched)
     }
 
-    private fun executeGet(endpoint: String): Pair<Int, String?> {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return -1 to null
-            conn.requestMethod = "GET"
-            conn.instanceFollowRedirects = true
-            conn.connectTimeout = 10_000
-            conn.readTimeout = 10_000
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            conn.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            conn.setRequestProperty("User-Agent", "GymChal-Android-Updater")
+    private fun fetchLatestViaGitHubWeb(cleanSlug: String): GitHubReleaseResult? {
+        val latestWebUrl = "https://github.com/$cleanSlug/releases/latest"
+        val latestResp = executeHttpGet(
+            endpoint = latestWebUrl,
+            accept = "text/html,application/xhtml+xml",
+            userAgent = WEB_USER_AGENT
+        )
+        if (latestResp.code !in 200..299 || latestResp.body.isNullOrBlank()) return null
 
-            val code = conn.responseCode
-            val body = if (code in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                null
+        val encodedTagFromUrl = extractTagSegmentFromUrl(latestResp.finalUrl)
+        val encodedTagFromHtml = extractTagSegmentFromHtml(latestResp.body, cleanSlug)
+        val encodedTag = encodedTagFromUrl.ifBlank { encodedTagFromHtml }
+
+        var expandedAssetsHtml: String? = null
+        if (encodedTag.isNotBlank()) {
+            val expandedUrl = "https://github.com/$cleanSlug/releases/expanded_assets/$encodedTag"
+            val expandedResp = executeHttpGet(
+                endpoint = expandedUrl,
+                accept = "text/html,*/*",
+                userAgent = WEB_USER_AGENT
+            )
+            if (expandedResp.code in 200..299) {
+                expandedAssetsHtml = expandedResp.body
             }
-            code to body
-        } catch (_: Exception) {
-            -1 to null
-        } finally {
-            conn?.disconnect()
         }
+
+        return parseGitHubReleaseWebHtml(
+            repoSlug = cleanSlug,
+            releaseUrl = latestResp.finalUrl.ifBlank { latestWebUrl },
+            releaseHtml = latestResp.body,
+            expandedAssetsHtml = expandedAssetsHtml,
+            encodedTagHint = encodedTag
+        )
+    }
+
+    private fun fetchLatestViaAtomFeed(cleanSlug: String): GitHubReleaseResult? {
+        val atomUrl = "https://github.com/$cleanSlug/releases.atom"
+        val atomResp = executeHttpGet(
+            endpoint = atomUrl,
+            accept = "application/atom+xml,application/xml,text/xml",
+            userAgent = WEB_USER_AGENT
+        )
+        if (atomResp.code !in 200..299 || atomResp.body.isNullOrBlank()) return null
+
+        val entryMeta = parseFirstAtomEntryMeta(atomResp.body) ?: return null
+        val encodedTag = encodePathSegmentPreservingSafeChars(entryMeta.tagName)
+        val expandedAssetsHtml = if (encodedTag.isNotBlank()) {
+            val expandedResp = executeHttpGet(
+                endpoint = "https://github.com/$cleanSlug/releases/expanded_assets/$encodedTag",
+                accept = "text/html,*/*",
+                userAgent = WEB_USER_AGENT
+            )
+            if (expandedResp.code in 200..299) expandedResp.body else null
+        } else {
+            null
+        }
+
+        val assets = parseAssetsFromWebHtml(expandedAssetsHtml.orEmpty())
+        val selectedApk = selectBestApkAsset(assets)
+        val checksumAsset = assets.firstOrNull { asset ->
+            val lower = asset.name.lowercase()
+            lower.endsWith(".sha256") || lower.endsWith(".sha256sum") || lower == "checksums.txt"
+        }
+
+        val cleanVersion = resolveActualVersion(
+            rawTag = entryMeta.tagName,
+            releaseName = entryMeta.title,
+            apkName = selectedApk?.name.orEmpty(),
+            releaseBody = entryMeta.plainBody
+        )
+        if (cleanVersion.isBlank()) return null
+
+        val sha256 = extractSha256FromBody(entryMeta.plainBody, selectedApk?.name)
+        val highlights = entryMeta.plainBody
+            .lines()
+            .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("**Full Changelog**") }
+            .take(6)
+
+        return GitHubReleaseResult(
+            tagName = entryMeta.tagName,
+            version = cleanVersion,
+            releaseName = entryMeta.title.ifBlank { "v$cleanVersion" },
+            releaseDate = entryMeta.updatedDate.ifBlank { "Latest Release" },
+            downloadUrl = selectedApk?.downloadUrl ?: entryMeta.linkUrl,
+            apkAssetName = selectedApk?.name,
+            apkSizeBytes = selectedApk?.sizeBytes ?: 0L,
+            sha256Digest = sha256,
+            checksumAssetUrl = checksumAsset?.downloadUrl,
+            releasePageUrl = entryMeta.linkUrl,
+            highlights = highlights,
+            rawReleaseNotes = entryMeta.plainBody
+        )
+    }
+
+    internal data class AtomEntryMeta(
+        val tagName: String,
+        val title: String,
+        val updatedDate: String,
+        val linkUrl: String,
+        val plainBody: String
+    )
+
+    internal fun parseFirstAtomEntryMeta(atomXml: String): AtomEntryMeta? {
+        val entryMatch = Regex("""<entry>([\s\S]*?)</entry>""", RegexOption.IGNORE_CASE).find(atomXml) ?: return null
+        val entry = entryMatch.groupValues[1]
+
+        val rawTitle = Regex("""<title[^>]*>([\s\S]*?)</title>""", RegexOption.IGNORE_CASE)
+            .find(entry)?.groupValues?.getOrNull(1)?.let(::unescapeHtml).orEmpty().trim()
+        val updatedRaw = Regex("""<updated>([^<]+)</updated>""", RegexOption.IGNORE_CASE)
+            .find(entry)?.groupValues?.getOrNull(1).orEmpty().trim()
+        val linkHref = Regex("""<link[^>]*href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            .find(entry)?.groupValues?.getOrNull(1).orEmpty().trim()
+        val idText = Regex("""<id>([^<]+)</id>""", RegexOption.IGNORE_CASE)
+            .find(entry)?.groupValues?.getOrNull(1).orEmpty().trim()
+        val contentHtml = Regex("""<content[^>]*>([\s\S]*?)</content>""", RegexOption.IGNORE_CASE)
+            .find(entry)?.groupValues?.getOrNull(1)?.let(::unescapeHtml).orEmpty()
+
+        val tagFromLink = extractTagSegmentFromUrl(linkHref)
+        val tagFromId = idText.substringAfterLast('/').trim()
+        val decodedTag = decodeUrlPathSegment(tagFromLink.ifBlank { tagFromId })
+
+        val plainBody = stripHtmlToLines(contentHtml)
+        return AtomEntryMeta(
+            tagName = decodedTag,
+            title = rawTitle,
+            updatedDate = if (updatedRaw.length >= 10) updatedRaw.take(10) else "",
+            linkUrl = linkHref,
+            plainBody = plainBody
+        )
+    }
+
+    internal fun parseGitHubReleaseWebHtml(
+        repoSlug: String,
+        releaseUrl: String,
+        releaseHtml: String,
+        expandedAssetsHtml: String? = null,
+        encodedTagHint: String = ""
+    ): GitHubReleaseResult? {
+        val combinedAssetsHtml = buildString {
+            append(expandedAssetsHtml.orEmpty())
+            append('\n')
+            append(releaseHtml)
+        }
+        val assets = parseAssetsFromWebHtml(combinedAssetsHtml)
+        val selectedApk = selectBestApkAsset(assets)
+        val checksumAsset = assets.firstOrNull { asset ->
+            val lower = asset.name.lowercase()
+            lower.endsWith(".sha256") || lower.endsWith(".sha256sum") || lower == "checksums.txt"
+        }
+
+        val encodedTag = encodedTagHint
+            .ifBlank { extractTagSegmentFromUrl(releaseUrl) }
+            .ifBlank { extractTagSegmentFromHtml(releaseHtml, repoSlug) }
+            .ifBlank {
+                selectedApk?.downloadUrl
+                    ?.substringAfter("/releases/download/", "")
+                    ?.substringBefore('/', "")
+                    .orEmpty()
+            }
+        val decodedTag = decodeUrlPathSegment(encodedTag)
+
+        val h1Title = Regex("""<h1[^>]*class="[^"]*d-inline[^"]*"[^>]*>([\s\S]*?)</h1>""", RegexOption.IGNORE_CASE)
+            .find(releaseHtml)?.groupValues?.getOrNull(1)
+            ?: Regex("""<title>Release\s+([\s\S]*?)\s+·""", RegexOption.IGNORE_CASE)
+                .find(releaseHtml)?.groupValues?.getOrNull(1)
+            ?: ""
+        val releaseName = unescapeHtml(htmlTagRegex.replace(h1Title, "")).trim()
+
+        val dateMatch = Regex("""<relative-time[^>]*datetime\s*=\s*["'](\d{4}-\d{2}-\d{2})""", RegexOption.IGNORE_CASE)
+            .find(releaseHtml)?.groupValues?.getOrNull(1)
+            ?: Regex("""datetime\s*=\s*["'](\d{4}-\d{2}-\d{2})""", RegexOption.IGNORE_CASE)
+                .find(releaseHtml)?.groupValues?.getOrNull(1)
+        val releaseDate = dateMatch ?: "Latest Release"
+
+        val markdownStart = Regex("""<div[^>]*class="[^"]*markdown-body[^"]*"[^>]*>""", RegexOption.IGNORE_CASE)
+            .find(releaseHtml)?.range?.last?.plus(1)
+        val bodySlice = if (markdownStart != null && markdownStart < releaseHtml.length) {
+            val tail = releaseHtml.substring(markdownStart, (markdownStart + 12_000).coerceAtMost(releaseHtml.length))
+            val endMarkers = listOf("<include-fragment", "class=\"Box-footer", "id=\"release-assets")
+            val cutIdx = endMarkers.mapNotNull { marker ->
+                val pos = tail.indexOf(marker, ignoreCase = true)
+                if (pos >= 0) pos else null
+            }.minOrNull() ?: tail.length
+            tail.substring(0, cutIdx)
+        } else {
+            ""
+        }
+        val plainBody = stripHtmlToLines(bodySlice)
+
+        val cleanVersion = resolveActualVersion(
+            rawTag = decodedTag,
+            releaseName = releaseName,
+            apkName = selectedApk?.name.orEmpty(),
+            releaseBody = plainBody
+        )
+        if (cleanVersion.isBlank()) return null
+
+        val sha256FromBody = extractSha256FromBody(plainBody, selectedApk?.name)
+            ?: extractSha256FromBody(stripHtmlToLines(releaseHtml), selectedApk?.name)
+
+        val highlights = plainBody
+            .lines()
+            .map { it.trim().removePrefix("-").removePrefix("*").removePrefix("•").trim() }
+            .filter {
+                it.isNotBlank() &&
+                    !it.startsWith("**Full Changelog**") &&
+                    !it.startsWith("Full Changelog:", ignoreCase = true)
+            }
+            .take(6)
+
+        val resolvedPageUrl = releaseUrl.takeIf { it.contains("/releases/tag/") }
+            ?: if (encodedTag.isNotBlank()) "https://github.com/$repoSlug/releases/tag/$encodedTag" else releaseUrl
+
+        return GitHubReleaseResult(
+            tagName = decodedTag,
+            version = cleanVersion,
+            releaseName = releaseName.ifBlank { "v$cleanVersion" },
+            releaseDate = releaseDate,
+            downloadUrl = selectedApk?.downloadUrl ?: resolvedPageUrl,
+            apkAssetName = selectedApk?.name,
+            apkSizeBytes = selectedApk?.sizeBytes ?: 0L,
+            sha256Digest = sha256FromBody,
+            checksumAssetUrl = checksumAsset?.downloadUrl,
+            releasePageUrl = resolvedPageUrl,
+            highlights = highlights,
+            rawReleaseNotes = plainBody
+        )
+    }
+
+    internal fun parseAssetsFromWebHtml(html: String): List<GitHubReleaseAsset> {
+        if (html.isBlank()) return emptyList()
+        val seenUrls = linkedMapOf<String, GitHubReleaseAsset>()
+        for (match in downloadHrefRegex.findAll(html)) {
+            val rawHref = unescapeHtml(match.groupValues[1]).trim()
+            if (rawHref.isBlank()) continue
+            val fullUrl = when {
+                rawHref.startsWith("http://") || rawHref.startsWith("https://") -> rawHref
+                rawHref.startsWith("/") -> "https://github.com$rawHref"
+                else -> "https://github.com/$rawHref"
+            }
+            val assetName = decodeUrlPathSegment(
+                fullUrl.substringAfterLast('/').substringBefore('?')
+            )
+            if (assetName.isBlank()) continue
+
+            // Inspect nearby HTML snippet after the anchor for file size (e.g. "18.4 MB")
+            val snippetEnd = (match.range.last + 360).coerceAtMost(html.length)
+            val nearbySnippet = html.substring(match.range.last, snippetEnd)
+            val parsedSize = parseHumanFileSize(nearbySnippet)
+
+            if (!seenUrls.containsKey(fullUrl)) {
+                seenUrls[fullUrl] = GitHubReleaseAsset(
+                    name = assetName,
+                    downloadUrl = fullUrl,
+                    sizeBytes = parsedSize
+                )
+            }
+        }
+        return seenUrls.values.toList()
+    }
+
+    private fun parseHumanFileSize(snippet: String): Long {
+        val m = Regex("""(\d+(?:\.\d+)?)\s*(GB|MB|KB|Bytes)\b""", RegexOption.IGNORE_CASE).find(snippet)
+            ?: return 0L
+        val num = m.groupValues[1].toDoubleOrNull() ?: return 0L
+        val mult = when (m.groupValues[2].uppercase()) {
+            "GB" -> 1024L * 1024L * 1024L
+            "MB" -> 1024L * 1024L
+            "KB" -> 1024L
+            else -> 1L
+        }
+        return (num * mult).toLong()
+    }
+
+    private fun extractTagSegmentFromUrl(url: String): String {
+        val idx = url.indexOf("/releases/tag/")
+        if (idx < 0) return ""
+        return url.substring(idx + "/releases/tag/".length)
+            .substringBefore('?')
+            .substringBefore('#')
+            .trim('/')
+    }
+
+    private fun extractTagSegmentFromHtml(html: String, repoSlug: String): String {
+        val expandedRegex = Regex(
+            """/${Regex.escape(repoSlug)}/releases/expanded_assets/([^"'?#\s>]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        expandedRegex.find(html)?.groupValues?.getOrNull(1)?.let { return it }
+
+        val tagLinkRegex = Regex(
+            """/${Regex.escape(repoSlug)}/releases/tag/([^"'?#\s>]+)""",
+            RegexOption.IGNORE_CASE
+        )
+        return tagLinkRegex.find(html)?.groupValues?.getOrNull(1).orEmpty()
+    }
+
+    private fun encodePathSegmentPreservingSafeChars(raw: String): String {
+        if (raw.isBlank()) return ""
+        val sb = StringBuilder(raw.length + 8)
+        for (ch in raw) {
+            when (ch) {
+                '+' -> sb.append("%2B")
+                ' ' -> sb.append("%20")
+                '#' -> sb.append("%23")
+                '?' -> sb.append("%3F")
+                '%' -> sb.append("%25")
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Percent-decodes URL path segments without converting `+` to a space.
+     */
+    internal fun decodeUrlPathSegment(encoded: String): String {
+        if (!encoded.contains('%')) return encoded
+        val bytes = ArrayList<Byte>(encoded.length)
+        var i = 0
+        while (i < encoded.length) {
+            val ch = encoded[i]
+            if (ch == '%' && i + 2 < encoded.length) {
+                val hex = encoded.substring(i + 1, i + 3)
+                val parsed = hex.toIntOrNull(16)
+                if (parsed != null) {
+                    bytes.add(parsed.toByte())
+                    i += 3
+                    continue
+                }
+            }
+            val utf8 = ch.toString().toByteArray(Charsets.UTF_8)
+            for (b in utf8) bytes.add(b)
+            i++
+        }
+        return bytes.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    private fun stripHtmlToLines(html: String): String {
+        if (html.isBlank()) return ""
+        val withLineBreaks = html
+            .replace(Regex("""</?(?:p|li|br|h[1-6]|div|tr)[^>]*>""", RegexOption.IGNORE_CASE), "\n")
+        return unescapeHtml(htmlTagRegex.replace(withLineBreaks, ""))
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+    }
+
+    private fun unescapeHtml(text: String): String {
+        return text
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&#x2B;", "+")
+            .replace("&#43;", "+")
+            .replace("&nbsp;", " ")
+    }
+
+    private data class HttpResponsePayload(
+        val code: Int,
+        val body: String?,
+        val finalUrl: String,
+        val etag: String?
+    )
+
+    private fun executeHttpGet(
+        endpoint: String,
+        accept: String,
+        userAgent: String,
+        ifNoneMatch: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): HttpResponsePayload {
+        var currentUrl = endpoint
+        for (hop in 0..6) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(currentUrl).openConnection() as? HttpURLConnection)
+                    ?: return HttpResponsePayload(-1, null, currentUrl, null)
+                conn.requestMethod = "GET"
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 10_000
+                conn.readTimeout = 12_000
+                conn.setRequestProperty("Accept", accept)
+                conn.setRequestProperty("User-Agent", userAgent)
+                if (!ifNoneMatch.isNullOrBlank()) {
+                    conn.setRequestProperty("If-None-Match", ifNoneMatch)
+                }
+                extraHeaders.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+
+                val code = conn.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location")
+                    conn.disconnect()
+                    if (location.isNullOrBlank()) {
+                        return HttpResponsePayload(code, null, currentUrl, null)
+                    }
+                    currentUrl = URL(URL(currentUrl), location).toString()
+                    continue
+                }
+
+                val etag = conn.getHeaderField("ETag")
+                val body = if (code in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    null
+                }
+                conn.disconnect()
+                return HttpResponsePayload(code, body, currentUrl, etag)
+            } catch (_: Exception) {
+                conn?.disconnect()
+                return HttpResponsePayload(-1, null, currentUrl, null)
+            }
+        }
+        return HttpResponsePayload(-1, null, currentUrl, null)
     }
 
     private fun fetchSha256FromChecksumAsset(url: String, targetApkName: String?): String? {
-        val (code, text) = executeGet(url)
-        if (code !in 200..299 || text.isNullOrBlank()) return null
+        val resp = executeHttpGet(
+            endpoint = url,
+            accept = "text/plain,*/*",
+            userAgent = "GymChal-Android-Updater"
+        )
+        val text = resp.body
+        if (resp.code !in 200..299 || text.isNullOrBlank()) return null
         val lines = text.lines()
         if (!targetApkName.isNullOrBlank()) {
             val matchingLine = lines.firstOrNull { it.contains(targetApkName, ignoreCase = true) }
@@ -274,26 +727,22 @@ object GitHubReleaseChecker {
 
     /**
      * Extracts the comparable numeric app version from tags that may include leading letters/plus
-     * signs or random push `+0.55..+0.85` metadata (e.g., `+v1.0.12+0.67`, `a+0.72+1.0.12`,
-     * `p+1.0.11+.74`, `+0.68-1.0.12`, `v1.2.0`).
+     * signs or random push `+0.55..+0.85` metadata (e.g., `v1.0.12+0.67`, `+v1.0.12+0.67`,
+     * `a+0.72+1.0.12`, `p+1.0.11+.74`, `+0.68-1.0.12`, `v1.2.0`).
      */
     fun extractActualVersion(raw: String): String {
         val trimmed = raw.trim()
         if (trimmed.isBlank()) return ""
 
-        // Split on `+` and whitespace so random push segments like `+0.67` or `+.74`
-        // cannot mask the real semantic app version even if placed before or after it.
         val segments = trimmed.split('+', ' ', '\t')
             .map { it.trim() }
             .filter { it.isNotBlank() }
 
-        // 1. Prefer any 3-part or 4-part semantic version (e.g. `1.0.12`, `2.1.0.4`)
         for (segment in segments) {
             semanticVersionRegex.find(segment)?.groupValues?.getOrNull(1)?.let { return it }
         }
         semanticVersionRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
 
-        // 2. Fallback to 2-part versions, skipping `0.55..0.85` random push fractions when alternatives exist
         val twoPartCandidates = segments.mapNotNull { segment ->
             fallbackVersionRegex.find(segment)?.groupValues?.getOrNull(1)
         }
@@ -302,7 +751,6 @@ object GitHubReleaseChecker {
 
         fallbackVersionRegex.find(trimmed)?.groupValues?.getOrNull(1)?.let { return it }
 
-        // 3. Final fallback: strip leading non-digits and take numeric prefix
         val firstDigitIdx = trimmed.indexOfFirst { it.isDigit() }
         if (firstDigitIdx < 0) return ""
         return trimmed.substring(firstDigitIdx)
